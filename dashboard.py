@@ -1180,8 +1180,8 @@ async function sendChatMessage() {
   appendChatMessage('assistant', 'Thinking...', assistantMsgId);
   
   try {
-    // Call the Splash API
-    const response = await fetch('/v1/chat/completions', {
+    // Call the dashboard proxy endpoint (which forwards to Splash)
+    const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2099,6 +2099,41 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
             self.wfile.write(json.dumps({'status': 'ok'}).encode())
+        elif self.path == '/api/chat':
+            # Proxy chat requests to Splash server
+            try:
+                content_length = int(self.headers.get('Content-Length', 0))
+                post_data = self.rfile.read(content_length)
+                
+                # Forward to Splash API
+                import urllib.request
+                import urllib.error
+                
+                req = urllib.request.Request(
+                    'http://127.0.0.1:8000/v1/chat/completions',
+                    data=post_data,
+                    headers={'Content-Type': 'application/json'},
+                    method='POST'
+                )
+                
+                with urllib.request.urlopen(req, timeout=60) as response:
+                    response_data = response.read()
+                    
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(response_data)
+            except urllib.error.URLError as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': {'message': str(e)}}).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': {'message': str(e)}}).encode())
         else:
             self.send_error(404)
     
