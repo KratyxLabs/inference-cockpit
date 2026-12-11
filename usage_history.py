@@ -276,9 +276,19 @@ class UsageHistory:
             'total_tokens': 0,
         }
 
+    @staticmethod
+    def _ensure_parent_dir(path):
+        """Create the parent directory for a state file if it doesn't exist.
+        Keeps persistence working out-of-the-box even when the configured
+        storage directory is absent on a fresh machine."""
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
     def save_alltime(self):
         """Persist all-time delta samples to disk."""
         try:
+            self._ensure_parent_dir(USAGE_HISTORY_PATH)
             with open(USAGE_HISTORY_PATH, 'w') as f:
                 json.dump(self.alltime_samples, f)
         except Exception as e:
@@ -296,6 +306,7 @@ class UsageHistory:
             if self._prev_raw is None:
                 return
             payload = {'raw': dict(self._prev_raw), 'timestamp': time.time()}
+            self._ensure_parent_dir(BASELINE_STATE_PATH)
             with open(BASELINE_STATE_PATH, 'w') as f:
                 json.dump(payload, f)
         except Exception as e:
@@ -351,6 +362,7 @@ class UsageHistory:
                 'session_totals': self.session_totals,
                 'session_requests': self.session_requests,
             }
+            self._ensure_parent_dir(SESSION_STATE_PATH)
             with open(SESSION_STATE_PATH, 'w') as f:
                 json.dump(state, f)
         except Exception as e:
