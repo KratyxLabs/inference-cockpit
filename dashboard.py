@@ -794,7 +794,6 @@ function switchView(view) {
                     <option value="30">Auto: 30s</option>
                     <option value="60">Auto: 60s</option>
                   </select>
-                  <button id="log-view-toggle" onclick="toggleLogView()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
                   <button onclick="loadLogs()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Refresh</button>
                 </div>
               </div>
@@ -805,6 +804,10 @@ function switchView(view) {
               <div class="card-header">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                 <span class="title">Server Logs</span>
+                <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+                  <button id="log-table-btn" onclick="setLogView('table')" style="padding:6px 12px;background:rgb(59, 130, 246);border:1px solid rgb(59, 130, 246);border-radius:6px;cursor:pointer;font-size:12px;color:white;font-weight:600">Table</button>
+                  <button id="log-raw-btn" onclick="setLogView('raw')" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
+                </div>
               </div>
               <div class="card-body" style="padding:0">
                 <div id="logs-content" style="background:rgb(15, 15, 15);color:rgb(220, 220, 220);font-family:'Monaco','Menlo',monospace;font-size:12px;line-height:1.6;padding:0;max-height:700px;overflow-y:auto">
@@ -1059,18 +1062,41 @@ function hideLogDetail() {
 
 let logViewMode = 'table'; // 'table' or 'raw'
 
-function toggleLogView() {
-  logViewMode = logViewMode === 'table' ? 'raw' : 'table';
-  const toggleBtn = document.getElementById('log-view-toggle');
+function setLogView(mode) {
+  logViewMode = mode;
+  const tableBtn = document.getElementById('log-table-btn');
+  const rawBtn = document.getElementById('log-raw-btn');
   const tableView = document.getElementById('logs-table-view');
   const rawView = document.getElementById('logs-raw-view');
   
-  if (toggleBtn) {
-    toggleBtn.textContent = logViewMode === 'table' ? 'Raw' : 'Table';
+  // Update button styles
+  if (tableBtn && rawBtn) {
+    if (mode === 'table') {
+      tableBtn.style.background = 'rgb(59, 130, 246)';
+      tableBtn.style.borderColor = 'rgb(59, 130, 246)';
+      tableBtn.style.color = 'white';
+      tableBtn.style.fontWeight = '600';
+      
+      rawBtn.style.background = 'rgb(var(--neutral-50))';
+      rawBtn.style.borderColor = 'rgb(var(--neutral-200))';
+      rawBtn.style.color = 'rgb(var(--neutral-700))';
+      rawBtn.style.fontWeight = 'normal';
+    } else {
+      rawBtn.style.background = 'rgb(59, 130, 246)';
+      rawBtn.style.borderColor = 'rgb(59, 130, 246)';
+      rawBtn.style.color = 'white';
+      rawBtn.style.fontWeight = '600';
+      
+      tableBtn.style.background = 'rgb(var(--neutral-50))';
+      tableBtn.style.borderColor = 'rgb(var(--neutral-200))';
+      tableBtn.style.color = 'rgb(var(--neutral-700))';
+      tableBtn.style.fontWeight = 'normal';
+    }
   }
   
+  // Show/hide views
   if (tableView && rawView) {
-    if (logViewMode === 'table') {
+    if (mode === 'table') {
       tableView.style.display = 'block';
       rawView.style.display = 'none';
     } else {
@@ -1078,9 +1104,10 @@ function toggleLogView() {
       rawView.style.display = 'block';
     }
   }
-  
-  // Reload logs in the new mode
-  loadLogs();
+}
+
+function toggleLogView() {
+  setLogView(logViewMode === 'table' ? 'raw' : 'table');
 }
 
 // Update nav status dot and uptime
