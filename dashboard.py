@@ -761,65 +761,78 @@ function switchView(view) {
       if (view === 'logs') {
         // Create Logs view with full UI matching oMLX style
         viewEl.innerHTML = `
-          <div class="card">
-            <div class="card-header">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-              <span class="title">Server Logs</span>
-              <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <select id="log-file-select" class="dash-select" onchange="loadLogs()" style="min-width:180px">
-                  <option value="splash-prod-serve.log">splash-prod-serve.log</option>
-                </select>
-                <select id="log-lines-select" class="dash-select" onchange="loadLogs()">
-                  <option value="50">50 lines</option>
-                  <option value="100" selected>100 lines</option>
-                  <option value="200">200 lines</option>
-                  <option value="500">500 lines</option>
-                  <option value="1000">1000 lines</option>
-                </select>
-                <select id="log-level-select" class="dash-select" onchange="loadLogs()">
-                  <option value="all" selected>All levels</option>
-                  <option value="error">Error only</option>
-                  <option value="warning">Warning+</option>
-                  <option value="info">Info+</option>
-                  <option value="debug">Debug+</option>
-                </select>
-                <select id="log-refresh-select" class="dash-select" onchange="setupLogAutoRefresh()">
-                  <option value="0">Manual only</option>
-                  <option value="5" selected>Auto: 5s</option>
-                  <option value="10">Auto: 10s</option>
-                  <option value="30">Auto: 30s</option>
-                  <option value="60">Auto: 60s</option>
-                </select>
-                <button id="log-view-toggle" onclick="toggleLogView()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
-                <button onclick="loadLogs()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Refresh</button>
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <!-- Settings Card -->
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6m-7-7h14"/></svg>
+                <span class="title">Log Viewer Settings</span>
+              </div>
+              <div class="card-body">
+                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+                  <select id="log-file-select" class="dash-select" onchange="loadLogs()" style="min-width:180px">
+                    <option value="splash-prod-serve.log">splash-prod-serve.log</option>
+                  </select>
+                  <select id="log-lines-select" class="dash-select" onchange="loadLogs()">
+                    <option value="50">50 lines</option>
+                    <option value="100" selected>100 lines</option>
+                    <option value="200">200 lines</option>
+                    <option value="500">500 lines</option>
+                    <option value="1000">1000 lines</option>
+                  </select>
+                  <select id="log-level-select" class="dash-select" onchange="loadLogs()">
+                    <option value="all" selected>All levels</option>
+                    <option value="error">Error only</option>
+                    <option value="warning">Warning+</option>
+                    <option value="info">Info+</option>
+                    <option value="debug">Debug+</option>
+                  </select>
+                  <select id="log-refresh-select" class="dash-select" onchange="setupLogAutoRefresh()">
+                    <option value="0">Manual only</option>
+                    <option value="5" selected>Auto: 5s</option>
+                    <option value="10">Auto: 10s</option>
+                    <option value="30">Auto: 30s</option>
+                    <option value="60">Auto: 60s</option>
+                  </select>
+                  <button id="log-view-toggle" onclick="toggleLogView()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
+                  <button onclick="loadLogs()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Refresh</button>
+                </div>
               </div>
             </div>
-            <div class="card-body" style="padding:0">
-              <div id="logs-content" style="background:rgb(15, 15, 15);color:rgb(220, 220, 220);font-family:'Monaco','Menlo',monospace;font-size:12px;line-height:1.6;padding:0;max-height:700px;overflow-y:auto">
-                <div id="log-detail-panel" style="display:none;padding:12px 16px;background:rgb(25, 25, 30);border-bottom:2px solid rgb(59, 130, 246);font-size:12px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                    <span style="font-weight:600;color:rgb(59, 130, 246)">Selected Log Entry</span>
-                    <button onclick="hideLogDetail()" style="padding:4px 8px;background:rgb(40, 40, 45);border:1px solid rgb(60, 60, 65);border-radius:4px;cursor:pointer;font-size:11px;color:rgb(200, 200, 200)">Close</button>
+
+            <!-- Logs Display Card -->
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                <span class="title">Server Logs</span>
+              </div>
+              <div class="card-body" style="padding:0">
+                <div id="logs-content" style="background:rgb(15, 15, 15);color:rgb(220, 220, 220);font-family:'Monaco','Menlo',monospace;font-size:12px;line-height:1.6;padding:0;max-height:700px;overflow-y:auto">
+                  <div id="log-detail-panel" style="display:none;padding:12px 16px;background:rgb(25, 25, 30);border-bottom:2px solid rgb(59, 130, 246);font-size:12px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                      <span style="font-weight:600;color:rgb(59, 130, 246)">Selected Log Entry</span>
+                      <button onclick="hideLogDetail()" style="padding:4px 8px;background:rgb(40, 40, 45);border:1px solid rgb(60, 60, 65);border-radius:4px;cursor:pointer;font-size:11px;color:rgb(200, 200, 200)">Close</button>
+                    </div>
+                    <div id="log-detail-content" style="color:rgb(220, 220, 220);white-space:pre-wrap;word-break:break-word;line-height:1.5"></div>
                   </div>
-                  <div id="log-detail-content" style="color:rgb(220, 220, 220);white-space:pre-wrap;word-break:break-word;line-height:1.5"></div>
-                </div>
-                <div id="logs-table-view">
-                  <table style="width:100%;border-collapse:collapse">
-                    <thead style="position:sticky;top:0;background:rgb(25, 25, 25);z-index:10">
-                      <tr>
-                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:100px">Time</th>
-                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:80px">Level</th>
-                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:150px">Module</th>
-                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50)">Message</th>
-                      </tr>
-                    </thead>
-                    <tbody id="logs-tbody">
-                      <tr><td colspan="4" style="padding:20px;text-align:center;color:rgb(150, 150, 150)">Loading logs...</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div id="logs-raw-view" style="display:none;padding:16px;white-space:pre-wrap;word-break:break-all;line-height:1.6;font-size:12px;color:rgb(220, 220, 220)">
-                  Loading logs...
+                  <div id="logs-table-view">
+                    <table style="width:100%;border-collapse:collapse">
+                      <thead style="position:sticky;top:0;background:rgb(25, 25, 25);z-index:10">
+                        <tr>
+                          <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:100px">Time</th>
+                          <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:80px">Level</th>
+                          <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:150px">Module</th>
+                          <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50)">Message</th>
+                        </tr>
+                      </thead>
+                      <tbody id="logs-tbody">
+                        <tr><td colspan="4" style="padding:20px;text-align:center;color:rgb(150, 150, 150)">Loading logs...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div id="logs-raw-view" style="display:none;padding:16px;white-space:pre-wrap;word-break:break-all;line-height:1.6;font-size:12px;color:rgb(220, 220, 220)">
+                    Loading logs...
+                  </div>
                 </div>
               </div>
             </div>
