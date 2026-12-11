@@ -614,6 +614,18 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 </div>
 
   </div>
+  
+  <!-- Expandable Scheduler Section -->
+  <div style="margin-top:16px;padding-top:16px;border-top:1px solid rgb(var(--neutral-200))">
+    <button id="scheduler-toggle" onclick="toggleScheduler()" 
+            style="width:100%;padding:8px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:rgb(var(--neutral-700))">
+      <span>Scheduler Details</span>
+      <svg id="scheduler-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform:rotate(0deg);transition:transform 0.2s"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div id="scheduler-details" style="display:none;margin-top:12px;padding:12px;background:rgb(var(--neutral-50));border-radius:8px">
+      <div id="scheduler-card"></div>
+    </div>
+  </div>
 </div>
 
 <!-- Usage History -->
@@ -642,15 +654,6 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
     <span class="title">Cache</span>
   </div>
   <div class="card-body" id="cache-card"></div>
-</div>
-
-<!-- Scheduler / Batch Distribution -->
-<div class="card">
-  <div class="card-header">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>
-    <span class="title">Scheduler</span>
-  </div>
-  <div class="card-body" id="scheduler-card"></div>
 </div>
 
 <!-- Requests -->
@@ -808,6 +811,17 @@ function initThemeToggle() {
 }
 
 document.addEventListener('DOMContentLoaded', initThemeToggle);
+
+// Scheduler details toggle
+function toggleScheduler() {
+  const details = document.getElementById('scheduler-details');
+  const chevron = document.getElementById('scheduler-chevron');
+  if (!details || !chevron) return;
+  
+  const isVisible = details.style.display !== 'none';
+  details.style.display = isVisible ? 'none' : 'block';
+  chevron.style.transform = isVisible ? 'rotate(0deg)' : 'rotate(180deg)';
+}
 
 function updateScopeButtons() {
   const sessionBtn = document.getElementById('scope-session');
