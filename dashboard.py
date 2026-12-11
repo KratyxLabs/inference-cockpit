@@ -971,11 +971,13 @@ async function loadLogs() {
     
     tbody.innerHTML = html;
     
-    // Auto-scroll to bottom
-    const logsContent = document.getElementById('logs-content');
-    if (logsContent) {
-      logsContent.scrollTop = logsContent.scrollHeight;
-    }
+    // Auto-scroll to bottom to show most recent logs
+    setTimeout(() => {
+      const logsContent = document.getElementById('logs-content');
+      if (logsContent) {
+        logsContent.scrollTop = logsContent.scrollHeight;
+      }
+    }, 50);
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="4" style="padding:20px;text-align:center;color:rgb(239, 68, 68)">Error loading logs: ${escapeHtml(e.message)}</td></tr>`;
   }
