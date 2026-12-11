@@ -795,6 +795,13 @@ function switchView(view) {
             </div>
             <div class="card-body" style="padding:0">
               <div id="logs-content" style="background:rgb(15, 15, 15);color:rgb(220, 220, 220);font-family:'Monaco','Menlo',monospace;font-size:12px;line-height:1.6;padding:0;max-height:700px;overflow-y:auto">
+                <div id="log-detail-panel" style="display:none;padding:12px 16px;background:rgb(25, 25, 30);border-bottom:2px solid rgb(59, 130, 246);font-size:12px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                    <span style="font-weight:600;color:rgb(59, 130, 246)">Selected Log Entry</span>
+                    <button onclick="hideLogDetail()" style="padding:4px 8px;background:rgb(40, 40, 45);border:1px solid rgb(60, 60, 65);border-radius:4px;cursor:pointer;font-size:11px;color:rgb(200, 200, 200)">Close</button>
+                  </div>
+                  <div id="log-detail-content" style="color:rgb(220, 220, 220);white-space:pre-wrap;word-break:break-word;line-height:1.5"></div>
+                </div>
                 <table style="width:100%;border-collapse:collapse">
                   <thead style="position:sticky;top:0;background:rgb(25, 25, 25);z-index:10">
                     <tr>
@@ -960,7 +967,7 @@ async function loadLogs() {
       }
       
       return `
-        <tr style="border-bottom:1px solid rgb(35, 35, 35)">
+        <tr style="border-bottom:1px solid rgb(35, 35, 35);cursor:pointer" onclick="showLogDetail(this, '${escapeHtml(time)}', '${escapeHtml(levelText)}', '${escapeHtml(module)}', \`${escapeHtml(message).replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">
           <td style="padding:6px 12px;color:rgb(150, 150, 150);white-space:nowrap">${escapeHtml(time)}</td>
           <td style="padding:6px 12px;color:${levelColor};font-weight:600;white-space:nowrap">${escapeHtml(levelText)}</td>
           <td style="padding:6px 12px;color:rgb(180, 180, 180);white-space:nowrap">${escapeHtml(module)}</td>
@@ -987,6 +994,42 @@ function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
   return div.innerHTML;
+}
+
+function showLogDetail(row, time, level, module, message) {
+  // Highlight the selected row
+  document.querySelectorAll('#logs-tbody tr').forEach(tr => {
+    tr.style.background = '';
+  });
+  row.style.background = 'rgb(35, 45, 60)';
+  
+  // Build detail content
+  const detailContent = document.getElementById('log-detail-content');
+  const detailPanel = document.getElementById('log-detail-panel');
+  
+  if (!detailContent || !detailPanel) return;
+  
+  let html = `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Time:</strong> ${escapeHtml(time)}</div>`;
+  html += `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Level:</strong> <span style="color:${level === 'ERROR' || level === 'CRITICAL' ? 'rgb(239, 68, 68)' : level === 'WARNING' ? 'rgb(234, 179, 8)' : level === 'INFO' ? 'rgb(59, 130, 246)' : 'rgb(150, 150, 150)'}">${escapeHtml(level)}</span></div>`;
+  if (module) {
+    html += `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Module:</strong> ${escapeHtml(module)}</div>`;
+  }
+  html += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgb(50, 50, 55)"><strong style="color:rgb(150, 150, 150)">Message:</strong><br>${escapeHtml(message)}</div>`;
+  
+  detailContent.innerHTML = html;
+  detailPanel.style.display = 'block';
+}
+
+function hideLogDetail() {
+  const detailPanel = document.getElementById('log-detail-panel');
+  if (detailPanel) {
+    detailPanel.style.display = 'none';
+  }
+  
+  // Remove row highlighting
+  document.querySelectorAll('#logs-tbody tr').forEach(tr => {
+    tr.style.background = '';
+  });
 }
 
 // Update nav status dot and uptime
