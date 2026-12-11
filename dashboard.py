@@ -1384,7 +1384,8 @@ async function tick() {
         <span class="v muted" style="font-size:12px;font-weight:400">${e.desc}</span>
       </div>
     `).join('');
-    document.getElementById('api-endpoints-card').innerHTML = endpointsHtml;
+    // API Endpoints card removed - not needed for current use case
+    // document.getElementById('api-endpoints-card').innerHTML = endpointsHtml;
     
     // Engine Versions card
     const versions = [
