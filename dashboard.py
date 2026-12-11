@@ -749,6 +749,11 @@ function switchView(view) {
     // Hide dashboard content
     if (dashboardContent) dashboardContent.style.display = 'none';
     
+    // Hide ALL other view containers first
+    document.querySelectorAll('.view-container').forEach(el => {
+      if (el.id !== view + '-content') el.style.display = 'none';
+    });
+    
     // Show the selected view
     let viewEl = document.getElementById(view + '-content');
     if (!viewEl) {
