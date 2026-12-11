@@ -790,6 +790,7 @@ function switchView(view) {
                   <option value="30">Auto: 30s</option>
                   <option value="60">Auto: 60s</option>
                 </select>
+                <button id="log-view-toggle" onclick="toggleLogView()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
                 <button onclick="loadLogs()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Refresh</button>
               </div>
             </div>
@@ -802,19 +803,24 @@ function switchView(view) {
                   </div>
                   <div id="log-detail-content" style="color:rgb(220, 220, 220);white-space:pre-wrap;word-break:break-word;line-height:1.5"></div>
                 </div>
-                <table style="width:100%;border-collapse:collapse">
-                  <thead style="position:sticky;top:0;background:rgb(25, 25, 25);z-index:10">
-                    <tr>
-                      <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:100px">Time</th>
-                      <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:80px">Level</th>
-                      <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:150px">Module</th>
-                      <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50)">Message</th>
-                    </tr>
-                  </thead>
-                  <tbody id="logs-tbody">
-                    <tr><td colspan="4" style="padding:20px;text-align:center;color:rgb(150, 150, 150)">Loading logs...</td></tr>
-                  </tbody>
-                </table>
+                <div id="logs-table-view">
+                  <table style="width:100%;border-collapse:collapse">
+                    <thead style="position:sticky;top:0;background:rgb(25, 25, 25);z-index:10">
+                      <tr>
+                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:100px">Time</th>
+                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:80px">Level</th>
+                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50);width:150px">Module</th>
+                        <th style="padding:8px 12px;text-align:left;font-weight:600;border-bottom:1px solid rgb(50, 50, 50)">Message</th>
+                      </tr>
+                    </thead>
+                    <tbody id="logs-tbody">
+                      <tr><td colspan="4" style="padding:20px;text-align:center;color:rgb(150, 150, 150)">Loading logs...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div id="logs-raw-view" style="display:none;padding:16px;white-space:pre-wrap;word-break:break-all;line-height:1.6;font-size:12px;color:rgb(220, 220, 220)">
+                  Loading logs...
+                </div>
               </div>
             </div>
           </div>
@@ -978,6 +984,12 @@ async function loadLogs() {
     
     tbody.innerHTML = html;
     
+    // Also populate raw view
+    const rawView = document.getElementById('logs-raw-view');
+    if (rawView) {
+      rawView.textContent = data.lines.join('');
+    }
+    
     // Auto-scroll to bottom to show most recent logs
     setTimeout(() => {
       const logsContent = document.getElementById('logs-content');
@@ -1030,6 +1042,32 @@ function hideLogDetail() {
   document.querySelectorAll('#logs-tbody tr').forEach(tr => {
     tr.style.background = '';
   });
+}
+
+let logViewMode = 'table'; // 'table' or 'raw'
+
+function toggleLogView() {
+  logViewMode = logViewMode === 'table' ? 'raw' : 'table';
+  const toggleBtn = document.getElementById('log-view-toggle');
+  const tableView = document.getElementById('logs-table-view');
+  const rawView = document.getElementById('logs-raw-view');
+  
+  if (toggleBtn) {
+    toggleBtn.textContent = logViewMode === 'table' ? 'Raw' : 'Table';
+  }
+  
+  if (tableView && rawView) {
+    if (logViewMode === 'table') {
+      tableView.style.display = 'block';
+      rawView.style.display = 'none';
+    } else {
+      tableView.style.display = 'none';
+      rawView.style.display = 'block';
+    }
+  }
+  
+  // Reload logs in the new mode
+  loadLogs();
 }
 
 // Update nav status dot and uptime
