@@ -348,7 +348,7 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   padding: 6px 30px 6px 10px;
   border-radius: 8px;
   border: 1px solid rgb(var(--neutral-200));
-  background-color: white;
+  background-color: rgb(var(--neutral-50));
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='rgb(115,115,115)' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
   background-repeat: no-repeat;
   background-position: right 10px center;
@@ -537,7 +537,7 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
     <!-- Controls pushed to the far right. Order: Clear, Session, All Time, Models. -->
     <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button id="clear-btn" onclick="clearStats()"
-              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:white;color:rgb(var(--neutral-500));cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px"
+              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:rgb(var(--neutral-50));color:rgb(var(--neutral-500));cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px"
               title="Clear session stats">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
         Clear
@@ -548,7 +548,7 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
         Session
       </button>
       <button onclick="window.usageScope='alltime';tick()"
-              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:white;color:rgb(var(--neutral-700));cursor:pointer;font-size:12px;font-weight:600"
+              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:rgb(var(--neutral-50));color:rgb(var(--neutral-700));cursor:pointer;font-size:12px;font-weight:600"
               id="scope-alltime">
         All Time
       </button>
@@ -814,18 +814,18 @@ function updateScopeButtons() {
   const alltimeBtn = document.getElementById('scope-alltime');
   const clearBtn = document.getElementById('clear-btn');
   if (window.usageScope === 'session') {
-    sessionBtn.style.background = 'rgb(var(--neutral-900))';
+    sessionBtn.style.background = 'rgb(59, 130, 246)';  // blue-500
     sessionBtn.style.color = 'white';
-    alltimeBtn.style.background = 'white';
+    alltimeBtn.style.background = 'rgb(var(--neutral-50))';
     alltimeBtn.style.color = 'rgb(var(--neutral-700))';
     // Clear only resets the session counter, so show it only in Session scope.
     // In All Time scope there's nothing to clear (All Time is the permanent
     // history), so hide the button to avoid a no-op that looks broken.
     if (clearBtn) clearBtn.style.display = 'flex';
   } else {
-    alltimeBtn.style.background = 'rgb(var(--neutral-900))';
+    alltimeBtn.style.background = 'rgb(59, 130, 246)';  // blue-500
     alltimeBtn.style.color = 'white';
-    sessionBtn.style.background = 'white';
+    sessionBtn.style.background = 'rgb(var(--neutral-50))';
     sessionBtn.style.color = 'rgb(var(--neutral-700))';
     if (clearBtn) clearBtn.style.display = 'none';
   }
