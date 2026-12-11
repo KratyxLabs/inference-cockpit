@@ -846,6 +846,46 @@ function switchView(view) {
             </div>
           </div>
         `;
+      } else if (view === 'chat') {
+        // Create Chat view matching oMLX style
+        viewEl.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span class="title">Chat with Inference Cockpit</span>
+            </div>
+            <div class="card-body" style="padding:0;display:flex;flex-direction:column;height:600px">
+              <!-- Messages area -->
+              <div id="chat-messages" style="flex:1;overflow-y:auto;padding:20px;background:rgb(var(--neutral-50))">
+                <div style="text-align:center;padding:40px 20px;color:rgb(var(--neutral-500))">
+                  <div style="font-size:18px;font-weight:600;margin-bottom:8px">Chat with your local model</div>
+                  <div style="font-size:14px">All conversations run locally on your device.</div>
+                </div>
+              </div>
+              
+              <!-- Input area -->
+              <div style="border-top:1px solid rgb(var(--neutral-200));padding:16px;background:rgb(var(--white))">
+                <div style="display:flex;gap:8px;align-items:flex-end">
+                  <textarea id="chat-input" placeholder="Type your message..." 
+                    style="flex:1;padding:10px 14px;border:1px solid rgb(var(--neutral-200));border-radius:8px;font-size:14px;font-family:inherit;resize:none;min-height:44px;max-height:120px;background:rgb(var(--white));color:rgb(var(--neutral-900))"
+                    onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChatMessage()}"></textarea>
+                  <button onclick="sendChatMessage()" 
+                    style="padding:10px 20px;background:rgb(59, 130, 246);border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
+                    Send
+                  </button>
+                </div>
+                <div style="margin-top:8px;display:flex;gap:12px;align-items:center;font-size:12px;color:rgb(var(--neutral-500))">
+                  <span>Model: <strong id="chat-model-name">qwen4-splash</strong></span>
+                  <span>•</span>
+                  <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+                    <input type="checkbox" id="chat-reasoning" checked>
+                    <span>Reasoning</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
       } else {
         // Generic placeholder for other views
         viewEl.className = 'view-container card';
@@ -1113,6 +1153,111 @@ function setLogView(mode) {
 
 function toggleLogView() {
   setLogView(logViewMode === 'table' ? 'raw' : 'table');
+}
+
+// Chat view functions
+let chatHistory = [];
+
+async function sendChatMessage() {
+  const input = document.getElementById('chat-input');
+  const messagesContainer = document.getElementById('chat-messages');
+  const reasoningCheckbox = document.getElementById('chat-reasoning');
+  
+  if (!input || !messagesContainer) return;
+  
+  const message = input.value.trim();
+  if (!message) return;
+  
+  // Clear input
+  input.value = '';
+  
+  // Add user message to history and display
+  chatHistory.push({ role: 'user', content: message });
+  appendChatMessage('user', message);
+  
+  // Add placeholder for assistant response
+  const assistantMsgId = 'assistant-' + Date.now();
+  appendChatMessage('assistant', 'Thinking...', assistantMsgId);
+  
+  try {
+    // Call the Splash API
+    const response = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'qwen4-splash',
+        messages: chatHistory,
+        stream: false,
+        reasoning_effort: reasoningCheckbox && reasoningCheckbox.checked ? 'medium' : 'none'
+      })
+    });
+    
+    const data = await response.json();
+    
+    if (data.error) {
+      updateChatMessage(assistantMsgId, 'Error: ' + data.error.message);
+      return;
+    }
+    
+    const assistantMessage = data.choices[0].message.content;
+    
+    // Add to history and update display
+    chatHistory.push({ role: 'assistant', content: assistantMessage });
+    updateChatMessage(assistantMsgId, assistantMessage);
+    
+  } catch (error) {
+    updateChatMessage(assistantMsgId, 'Error: ' + error.message);
+  }
+}
+
+function appendChatMessage(role, content, id = null) {
+  const container = document.getElementById('chat-messages');
+  if (!container) return;
+  
+  // Remove welcome message if this is the first message
+  const welcome = container.querySelector('div[style*="text-align:center"]');
+  if (welcome && container.children.length === 1) {
+    welcome.remove();
+  }
+  
+  const msgDiv = document.createElement('div');
+  msgDiv.style.cssText = `margin-bottom:16px;display:flex;flex-direction:column;align-items:${role === 'user' ? 'flex-end' : 'flex-start'}`;
+  if (id) msgDiv.id = id;
+  
+  const bubble = document.createElement('div');
+  bubble.style.cssText = `max-width:80%;padding:12px 16px;border-radius:12px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;${
+    role === 'user' 
+      ? 'background:rgb(59, 130, 246);color:white;border-bottom-right-radius:4px'
+      : 'background:rgb(var(--neutral-100));color:rgb(var(--neutral-900));border-bottom-left-radius:4px'
+  }`;
+  bubble.textContent = content;
+  
+  const label = document.createElement('div');
+  label.style.cssText = `font-size:11px;color:rgb(var(--neutral-500));margin-top:4px;${role === 'user' ? 'text-align:right' : 'text-align:left'}`;
+  label.textContent = role === 'user' ? 'You' : 'Assistant';
+  
+  msgDiv.appendChild(bubble);
+  msgDiv.appendChild(label);
+  container.appendChild(msgDiv);
+  
+  // Scroll to bottom
+  container.scrollTop = container.scrollHeight;
+}
+
+function updateChatMessage(id, content) {
+  const msgDiv = document.getElementById(id);
+  if (!msgDiv) return;
+  
+  const bubble = msgDiv.querySelector('div[style*="border-radius"]');
+  if (bubble) {
+    bubble.textContent = content;
+  }
+  
+  // Scroll to bottom
+  const container = document.getElementById('chat-messages');
+  if (container) {
+    container.scrollTop = container.scrollHeight;
+  }
 }
 
 // Update nav status dot and uptime
