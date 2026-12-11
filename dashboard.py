@@ -749,28 +749,156 @@ function switchView(view) {
     // Hide dashboard content
     if (dashboardContent) dashboardContent.style.display = 'none';
     
-    // Show the selected view (placeholder for now)
+    // Show the selected view
     let viewEl = document.getElementById(view + '-content');
     if (!viewEl) {
-      // Create placeholder view
+      // Create view container
       viewEl = document.createElement('div');
       viewEl.id = view + '-content';
-      viewEl.className = 'view-container card';
+      viewEl.className = 'view-container';
       viewEl.style.display = 'none';
-      viewEl.innerHTML = `
-        <div class="card-header">
-          <span class="title">${view.charAt(0).toUpperCase() + view.slice(1)}</span>
-        </div>
-        <div class="card-body">
-          <p style="color: rgb(var(--neutral-500)); text-align: center; padding: 40px 0;">
-            ${view.charAt(0).toUpperCase() + view.slice(1)} view coming soon...
-          </p>
-        </div>
-      `;
+      
+      if (view === 'logs') {
+        // Create Logs view with full UI
+        viewEl.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              <span class="title">Server Logs</span>
+              <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+                <select id="log-file-select" class="dash-select" onchange="loadLogs()" style="min-width:200px">
+                  <option value="splash-prod-serve.log">splash-prod-serve.log</option>
+                </select>
+                <select id="log-lines-select" class="dash-select" onchange="loadLogs()">
+                  <option value="50">50 lines</option>
+                  <option value="100" selected>100 lines</option>
+                  <option value="200">200 lines</option>
+                  <option value="500">500 lines</option>
+                  <option value="1000">1000 lines</option>
+                </select>
+                <select id="log-level-select" class="dash-select" onchange="loadLogs()">
+                  <option value="all" selected>All levels</option>
+                  <option value="error">Error only</option>
+                  <option value="warning">Warning+</option>
+                  <option value="info">Info+</option>
+                  <option value="debug">Debug+</option>
+                </select>
+                <button onclick="loadLogs()" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Refresh</button>
+              </div>
+            </div>
+            <div class="card-body" style="padding:0">
+              <div id="logs-content" style="background:rgb(15, 15, 15);color:rgb(220, 220, 220);font-family:'Monaco','Menlo',monospace;font-size:12px;line-height:1.6;padding:16px;max-height:600px;overflow-y:auto;white-space:pre-wrap;word-break:break-all">
+                Loading logs...
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        // Generic placeholder for other views
+        viewEl.className = 'view-container card';
+        viewEl.innerHTML = `
+          <div class="card-header">
+            <span class="title">${view.charAt(0).toUpperCase() + view.slice(1)}</span>
+          </div>
+          <div class="card-body">
+            <p style="color: rgb(var(--neutral-500)); text-align: center; padding: 40px 0;">
+              ${view.charAt(0).toUpperCase() + view.slice(1)} view coming soon...
+            </p>
+          </div>
+        `;
+      }
+      
       container.appendChild(viewEl);
+      
+      // Initialize logs view if it's the logs view
+      if (view === 'logs') {
+        initLogsView();
+      }
     }
     viewEl.style.display = 'block';
   }
+}
+
+// Logs view functions
+async function initLogsView() {
+  // Load available log files
+  try {
+    const resp = await fetch('/api/logs/list');
+    const data = await resp.json();
+    const select = document.getElementById('log-file-select');
+    if (select && data.files) {
+      select.innerHTML = data.files.map(f => 
+        `<option value="${f}" ${f === 'splash-prod-serve.log' ? 'selected' : ''}>${f}</option>`
+      ).join('');
+    }
+  } catch (e) {
+    console.error('Failed to load log files:', e);
+  }
+  
+  // Load initial logs
+  loadLogs();
+}
+
+async function loadLogs() {
+  const fileSelect = document.getElementById('log-file-select');
+  const linesSelect = document.getElementById('log-lines-select');
+  const levelSelect = document.getElementById('log-level-select');
+  const contentDiv = document.getElementById('logs-content');
+  
+  if (!contentDiv) return;
+  
+  const file = fileSelect ? fileSelect.value : 'splash-prod-serve.log';
+  const lines = linesSelect ? linesSelect.value : '100';
+  const level = levelSelect ? levelSelect.value : 'all';
+  
+  contentDiv.textContent = 'Loading logs...';
+  
+  try {
+    const resp = await fetch(`/api/logs?file=${encodeURIComponent(file)}&lines=${lines}&level=${level}`);
+    const data = await resp.json();
+    
+    if (data.error) {
+      contentDiv.textContent = 'Error: ' + data.error;
+      return;
+    }
+    
+    if (!data.lines || data.lines.length === 0) {
+      contentDiv.textContent = 'No log entries found.';
+      return;
+    }
+    
+    // Render log lines with basic syntax highlighting
+    const html = data.lines.map(line => {
+      const trimmed = line.trim();
+      let color = 'rgb(220, 220, 220)'; // default
+      
+      // Color based on log level keywords
+      if (/\b(error|err|exception|failed|fatal)\b/i.test(trimmed)) {
+        color = 'rgb(239, 68, 68)'; // red
+      } else if (/\b(warn|warning)\b/i.test(trimmed)) {
+        color = 'rgb(234, 179, 8)'; // yellow
+      } else if (/\b(info|notice)\b/i.test(trimmed)) {
+        color = 'rgb(59, 130, 246)'; // blue
+      } else if (/\b(debug|trace)\b/i.test(trimmed)) {
+        color = 'rgb(163, 163, 163)'; // gray
+      }
+      
+      return `<div style="color:${color}">${escapeHtml(trimmed)}</div>`;
+    }).join('');
+    
+    contentDiv.innerHTML = html;
+    
+    // Auto-scroll to bottom
+    contentDiv.scrollTop = contentDiv.scrollHeight;
+  } catch (e) {
+    contentDiv.textContent = 'Error loading logs: ' + e.message;
+  }
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
 }
 
 // Update nav status dot and uptime
@@ -1704,6 +1832,76 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     'pages_wired': pages_wired,
                     'platform': sys_name
                 }).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path.startswith('/api/logs'):
+            # Parse query parameters
+            from urllib.parse import urlparse, parse_qs
+            parsed = urlparse(self.path)
+            params = parse_qs(parsed.query)
+            
+            log_file = params.get('file', ['splash-prod-serve.log'])[0]
+            lines = int(params.get('lines', ['100'])[0])
+            level = params.get('level', ['all'])[0]
+            
+            log_path = os.path.expanduser(f'~/.omlx/staging/{log_file}')
+            
+            try:
+                if not os.path.exists(log_path):
+                    raise FileNotFoundError(f'Log file not found: {log_path}')
+                
+                # Read last N lines
+                with open(log_path, 'r', encoding='utf-8', errors='ignore') as f:
+                    all_lines = f.readlines()
+                
+                # Filter by level if specified
+                if level != 'all':
+                    level_keywords = {
+                        'error': ['error', 'err', 'exception', 'failed', 'fatal'],
+                        'warning': ['warn', 'warning'],
+                        'info': ['info', 'notice'],
+                        'debug': ['debug', 'trace']
+                    }
+                    keywords = level_keywords.get(level, [])
+                    if keywords:
+                        all_lines = [l for l in all_lines if any(kw in l.lower() for kw in keywords)]
+                
+                # Get last N lines
+                recent_lines = all_lines[-lines:] if len(all_lines) > lines else all_lines
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    'file': log_file,
+                    'lines': recent_lines,
+                    'total_lines': len(all_lines),
+                    'showing_lines': len(recent_lines)
+                }).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path == '/api/logs/list':
+            # List available log files
+            try:
+                log_dir = os.path.expanduser('~/.omlx/staging')
+                if os.path.exists(log_dir):
+                    log_files = [f for f in os.listdir(log_dir) if f.endswith('.log')]
+                    log_files.sort(key=lambda f: os.path.getmtime(os.path.join(log_dir, f)), reverse=True)
+                else:
+                    log_files = []
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(json.dumps({'files': log_files}).encode())
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json')
