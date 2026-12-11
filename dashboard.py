@@ -1390,14 +1390,14 @@ async function tick() {
     // Engine Versions card
     const versions = [
       { name: 'Splash', version: '1.8.0' },
-      { name: 'Model', version: d.model || 'unknown' },
+      { name: 'Model', version: d.model || 'unknown', alignRight: true },
       { name: 'KV Format', version: 'int8' },
       { name: 'Max Context', version: fmt(d.max_context, 0) + ' tokens' },
     ];
     const versionsHtml = versions.map(v => `
       <div class="row">
         <span class="k">${v.name}</span>
-        <span class="v">${v.version}</span>
+        <span class="v" ${v.alignRight ? 'style="text-align:right"' : ''}>${v.version}</span>
       </div>
     `).join('');
     document.getElementById('engine-versions-card').innerHTML = versionsHtml;
