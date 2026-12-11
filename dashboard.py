@@ -659,40 +659,36 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   <div class="card-body" id="cache-card"></div>
 </div>
 
-<!-- Requests -->
-<div class="card">
-  <div class="card-header">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-    <span class="title">Requests</span>
+<!-- Three-column row: Requests, Health, Engine Details -->
+<div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:16px;margin-bottom:16px">
+  
+  <!-- Requests -->
+  <div class="card" style="margin:0">
+    <div class="card-header">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <span class="title">Requests</span>
+    </div>
+    <div class="card-body" id="requests-card"></div>
   </div>
-  <div class="card-body" id="requests-card"></div>
-</div>
 
-<!-- Health -->
-<div class="card">
-  <div class="card-header">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-    <span class="title">Health</span>
+  <!-- Health -->
+  <div class="card" style="margin:0">
+    <div class="card-header">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      <span class="title">Health</span>
+    </div>
+    <div class="card-body" id="health-card"></div>
   </div>
-  <div class="card-body" id="health-card"></div>
-</div>
 
-<!-- API Endpoints -->
-<div class="card">
-  <div class="card-header">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-    <span class="title">API Endpoints</span>
+  <!-- Engine Details -->
+  <div class="card" style="margin:0">
+    <div class="card-header">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      <span class="title">Engine Details</span>
+    </div>
+    <div class="card-body" id="engine-versions-card"></div>
   </div>
-  <div class="card-body" id="api-endpoints-card"></div>
-</div>
 
-<!-- Engine Versions -->
-<div class="card">
-  <div class="card-header">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-    <span class="title">Engine Versions</span>
-  </div>
-  <div class="card-body" id="engine-versions-card"></div>
 </div>
 
 </div><!-- end dashboard-content -->
