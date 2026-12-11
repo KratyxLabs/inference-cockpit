@@ -1,0 +1,32 @@
+# --- Runtime state (machine-specific, regenerated locally) ---
+splash-usage-history.json
+splash-session-state.json
+splash-counter-baseline.json
+*.json.poisoned
+*.json.bak
+
+# --- Logs ---
+*.log
+
+# --- Model weights / large binaries (never commit these) ---
+qwen4-*/
+Qwen3*/
+*.dmg
+*.gguf
+*.safetensors
+*.bin
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# --- OS / editor ---
+.DS_Store
+*.swp
+.idea/
+.vscode/

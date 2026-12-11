@@ -1,0 +1,1462 @@
+#!/usr/bin/env python3
+"""Inference Cockpit — a live dashboard for local LLM inference servers.
+
+Stdlib only, no dependencies. Serves on :8590 by default.
+
+The dashboard is server-agnostic: all server-specific data collection lives
+behind a provider interface (providers/). Splash is the current provider;
+additional providers (oMLX, vLLM, ...) can be added without touching the UI.
+
+Usage: python3 dashboard.py  (then open http://127.0.0.1:8590)
+"""
+import json, os, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from usage_history import get_usage_history
+from request_tracker import get_tracker
+from lane_tracker import get_lane_tracker
+from providers import get_provider
+
+PORT = int(os.environ.get('DASHBOARD_PORT', os.environ.get('SPLASH_DASHBOARD_PORT', '8590')))
+
+# The active provider. Splash for now; swap here (or via config) to support
+# other inference servers later. The dashboard below never references Splash
+# directly — it only consumes the normalized data dict the provider returns.
+PROVIDER = get_provider()
+UPSTREAM = PROVIDER.upstream
+
+
+def get_dashboard_data():
+    """Assemble the full dashboard data set.
+
+    Delegates server-specific collection to the active provider, then layers on
+    app-level concerns that are independent of which server is monitored:
+    usage-history accumulation, request/lane tracking, and per-lane speed.
+    """
+    data = PROVIDER.collect()
+    if data.get('error'):
+        return data
+
+    token_metrics = data.get('token_metrics', {})
+
+    # Usage history (persisted delta accumulator; survives server restarts)
+    usage = get_usage_history()
+    usage.add_sample(
+        requests_completed=data.get('requests_completed', 0),
+        prompt_tokens=token_metrics.get('prompt_tokens', 0),
+        output_tokens=token_metrics.get('output_tokens', 0),
+        cached_tokens=token_metrics.get('cached_tokens', 0),
+    )
+    data['usage_session'] = usage.get_session_stats()
+    data['usage_alltime'] = usage.get_alltime_stats()
+    data['usage_today'] = usage.get_today_stats()
+    data['usage_periods'] = {
+        'today': usage.get_period_stats('today'),
+        'yesterday': usage.get_period_stats('yesterday'),
+        '7d': usage.get_period_stats('7d'),
+        '30d': usage.get_period_stats('30d'),
+        '90d': usage.get_period_stats('90d'),
+        'month': usage.get_period_stats('month'),
+        'alltime': usage.get_alltime_stats(),
+        'session': usage.get_session_stats(),
+    }
+    data['usage_heatmap'] = usage.get_hourly_heatmap(days=7)
+
+    # Active requests (live progress)
+    tracker = get_tracker()
+    data['active_requests'] = tracker.get_active_requests()
+    data['recent_completed'] = tracker.get_recent_completed(limit=10)
+
+    # Per-lane tracking (from serve log parsing)
+    lane_tracker = get_lane_tracker()
+    batch_width = data.get('_current_batch_width', 1)
+    batch_tps = data.get('_current_batch_tps', 0)
+    if batch_tps > 0 and batch_width > 0:
+        # Per-lane speed = batch speed / batch width (updated every engine cycle)
+        lane_tracker.baseline_tok_s = batch_tps / batch_width
+    data['active_lanes'] = lane_tracker.get_active_lanes()
+    data['recent_lane_completed'] = lane_tracker.get_recent_completed(limit=10)
+    data['batch_total_tps'] = batch_tps
+    data['batch_width'] = batch_width
+
+    # Internal fields used for wiring; not rendered by the UI
+    data.pop('_current_batch_width', None)
+    data.pop('_current_batch_tps', None)
+
+    return data
+
+
+PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inference Cockpit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --neutral-50: 250 250 250;
+  --neutral-100: 245 245 245;
+  --neutral-200: 229 229 229;
+  --neutral-300: 212 212 212;
+  --neutral-400: 163 163 163;
+  --neutral-500: 115 115 115;
+  --neutral-600: 82 82 82;
+  --neutral-700: 64 64 64;
+  --neutral-800: 38 38 38;
+  --neutral-900: 23 23 23;
+  --white: 255 255 255;
+  --green-500: 34 197 94;
+  --yellow-500: 234 179 8;
+  --red-500: 239 68 68;
+}
+* { box-sizing: border-box; margin: 0; padding: 0 }
+body {
+  background: rgb(var(--neutral-50));
+  color: rgb(var(--neutral-900));
+  font: 14px/1.5 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  padding: 24px;
+}
+.container { max-width: 1200px; margin: 0 auto }
+
+/* Grain texture overlay */
+.bg-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.03'/%3E%3C/svg%3E");
+}
+
+h1 { 
+  font-size: 20px; 
+  font-weight: 700; 
+  margin-bottom: 4px; 
+  display: flex; 
+  align-items: center; 
+  gap: 10px;
+  color: rgb(var(--neutral-900));
+}
+h1 .dot { width: 10px; height: 10px; border-radius: 50% }
+.dot.ok { background: rgb(var(--green-500)) } 
+.dot.warn { background: rgb(var(--yellow-500)) } 
+.dot.err { background: rgb(var(--red-500)) }
+
+.sub { 
+  color: rgb(var(--neutral-500)); 
+  margin-bottom: 8px; 
+  font-size: 13px;
+}
+.last-update {
+  font-size: 11px;
+  color: rgb(var(--neutral-400));
+  margin-bottom: 24px;
+}
+
+/* Stat tiles grid - matching oMLX serving-stat-tile with 2x2 on mobile, 4-across on desktop */
+.stat-grid { 
+  display: grid; 
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px; 
+  margin-bottom: 24px;
+}
+@media (min-width: 1024px) {
+  .stat-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.stat-tile {
+  background: rgb(var(--white));
+  border: 1px solid rgb(var(--neutral-200));
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.stat-tile .label { 
+  font-size: 12px; 
+  font-weight: 600; 
+  color: rgb(var(--neutral-500));
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.stat-tile .value { 
+  font-size: 28px; 
+  font-weight: 600; 
+  color: rgb(var(--neutral-900));
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.stat-tile .unit { 
+  font-size: 14px; 
+  color: rgb(var(--neutral-500));
+  margin-left: 4px;
+}
+
+/* Cards - matching oMLX card style */
+.card {
+  background: rgb(var(--white));
+  border: 1px solid rgb(var(--neutral-200));
+  border-radius: 16px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 24px;
+  background: rgb(var(--neutral-100));
+  border-bottom: 1px solid rgb(var(--neutral-200));
+}
+.card-header .icon { 
+  width: 16px; 
+  height: 16px; 
+  color: rgb(var(--neutral-500));
+}
+.card-header .title { 
+  font-size: 11px; 
+  font-weight: 700; 
+  text-transform: uppercase; 
+  letter-spacing: 0.08em; 
+  color: rgb(var(--neutral-600));
+}
+/* Custom-styled dropdowns. The native <select> arrow is drawn by the browser UA
+   and ignores padding-right, so we disable it (appearance:none) and draw our own
+   chevron via a background SVG positioned with explicit right padding. This gives
+   full control over the arrow's spacing from the border. */
+.dash-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding: 6px 30px 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--neutral-200));
+  background-color: white;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='rgb(115,115,115)' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px;
+  color: rgb(var(--neutral-900));
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.card-body { padding: 20px 24px }
+.card-body.split { 
+  display: grid; 
+  grid-template-columns: 1fr 1fr; 
+  gap: 0;
+}
+.card-body.split > div { padding: 16px 0 }
+.card-body.split > div:first-child { 
+  padding-right: 24px; 
+  border-right: 1px solid rgb(var(--neutral-100));
+}
+.card-body.split > div:last-child { padding-left: 24px }
+
+/* Rows */
+.row { 
+  display: flex; 
+  justify-content: space-between; 
+  padding: 6px 0; 
+  font-size: 14px;
+}
+.row .k { color: rgb(var(--neutral-500)) } 
+.row .v { 
+  font-weight: 600; 
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--neutral-900));
+}
+.ok { color: rgb(var(--green-500)) } 
+.warn { color: rgb(var(--yellow-500)) } 
+.bad { color: rgb(var(--red-500)) } 
+.muted { color: rgb(var(--neutral-400)) }
+
+/* Gauge bar - matching oMLX gauge-track */
+.gauge-track { 
+  height: 10px; 
+  background: rgb(var(--neutral-200));
+  border-radius: 5px; 
+  overflow: hidden; 
+  position: relative;
+}
+.gauge-fill { 
+  height: 100%; 
+  border-radius: 5px; 
+  transition: width 0.3s;
+}
+.gauge-fill.ok { background: rgb(var(--green-500)) } 
+.gauge-fill.warn { background: rgb(var(--yellow-500)) } 
+.gauge-fill.bad { background: rgb(var(--red-500)) }
+.gauge-limit-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: rgb(var(--neutral-600));
+  z-index: 10;
+}
+.gauge-limit-label {
+  position: absolute;
+  top: -18px;
+  font-size: 10px;
+  color: rgb(var(--neutral-500));
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.gauge-fill-right {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  border-radius: 5px;
+  transition: width 0.3s;
+  background: rgb(59 130 246);
+  opacity: 0.6;
+}
+
+/* Speed stats */
+.speed-grid { 
+  display: grid; 
+  grid-template-columns: 1fr 1fr; 
+  gap: 0;
+}
+.speed-cell { padding: 20px 24px }
+.speed-cell:first-child { 
+  border-right: 1px solid rgb(var(--neutral-100));
+}
+.speed-cell .label { 
+  font-size: 12px; 
+  color: rgb(var(--neutral-500));
+  margin-bottom: 4px;
+}
+.speed-cell .value { 
+  font-size: 24px; 
+  font-weight: 700; 
+  color: rgb(var(--neutral-900));
+  font-variant-numeric: tabular-nums;
+}
+
+/* Batch distribution */
+.batch-grid { 
+  display: flex; 
+  gap: 8px; 
+  flex-wrap: wrap;
+}
+.batch-item {
+  flex: 1;
+  min-width: 60px;
+  text-align: center;
+  padding: 12px 8px;
+  background: rgb(var(--neutral-50));
+  border-radius: 12px;
+}
+.batch-item .num { 
+  font-size: 20px; 
+  font-weight: 700; 
+  color: rgb(var(--neutral-900));
+  font-variant-numeric: tabular-nums;
+}
+.batch-item .lbl { 
+  font-size: 11px; 
+  color: rgb(var(--neutral-500));
+  margin-top: 2px;
+}
+</style>
+</head>
+<body class="bg-grain">
+<div class="container">
+<h1><span class="dot" id="status-dot"></span> Inference Cockpit</h1>
+<div class="sub" id="sub">connecting…</div>
+<div class="last-update" id="last-update"></div>
+
+<!-- Serving Stats Section -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
+    <span class="title">Stats</span>
+    <!-- Controls pushed to the far right. Order: Clear, Session, All Time, Models. -->
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button id="clear-btn" onclick="clearStats()"
+              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:white;color:rgb(var(--neutral-500));cursor:pointer;font-size:12px;display:flex;align-items:center;gap:4px"
+              title="Clear session stats">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        Clear
+      </button>
+      <button onclick="window.usageScope='session';tick()"
+              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:rgb(var(--neutral-900));color:white;cursor:pointer;font-size:12px;font-weight:600"
+              id="scope-session">
+        Session
+      </button>
+      <button onclick="window.usageScope='alltime';tick()"
+              style="padding:6px 14px;border-radius:6px;border:1px solid rgb(var(--neutral-200));background:white;color:rgb(var(--neutral-700));cursor:pointer;font-size:12px;font-weight:600"
+              id="scope-alltime">
+        All Time
+      </button>
+      <select id="model-selector" class="dash-select"
+              onchange="window.selectedModel=this.value;tick()"
+              style="min-width:180px">
+        <option value="">All Models</option>
+      </select>
+    </div>
+  </div>
+  <div class="card-body">
+
+<!-- Stat tiles -->
+<div class="stat-grid" id="stat-grid"></div>
+
+<!-- Speed Stats -->
+<div style="margin-top:16px;padding-top:16px;border-top:1px solid rgb(var(--neutral-100))">
+  <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-600));margin-bottom:12px">Average Speed</div>
+  <div class="card-body split" id="speed-stats">
+    <div class="speed-cell">
+      <div class="label">Prompt Processing</div>
+      <div class="value" id="prefill-tps">—</div>
+    </div>
+    <div class="speed-cell">
+      <div class="label">Token Generation</div>
+      <div class="value" id="gen-tps">—</div>
+    </div>
+  </div>
+</div>
+
+  </div>
+</div>
+
+<!-- Active Models -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+    <span class="title">Active Models</span>
+  </div>
+  <div class="card-body" style="display:grid;grid-template-columns:1fr 280px;gap:24px;align-items:start">
+    
+<!-- Left column: Memory gauge + models -->
+<div>
+  <!-- Memory Pressure Gauge -->
+  <div id="memory-pressure-gauge" style="margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid rgb(var(--neutral-100))"></div>
+  
+  <!-- System Memory section: a STABLE node outside the gauge, so it isn't blown
+       away (and re-jittered) every tick when the gauge innerHTML is replaced. -->
+  <div id="system-memory-section" style="margin-bottom:16px">
+    <div id="system-memory-header" style="font-size:11px;font-weight:600;color:rgb(var(--neutral-600));margin-bottom:8px">System Memory</div>
+    <div id="system-memory-info" style="font-size:12px;color:rgb(var(--neutral-500))">
+      Loading system memory info...
+    </div>
+  </div>
+  
+  <div id="active-models-card"></div>
+</div>
+
+<!-- Right column: Memory breakdown sidebar -->
+<div id="memory-breakdown-sidebar" style="background:rgb(var(--neutral-50));border-radius:12px;padding:16px;height:fit-content">
+  <div style="font-size:11px;font-weight:600;color:rgb(var(--neutral-600));margin-bottom:12px">Memory Breakdown</div>
+  <div id="memory-breakdown-content"></div>
+</div>
+
+  </div>
+</div>
+
+<!-- Usage History -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+    <span class="title">Usage History</span>
+    <!-- Controls pushed to the far right: period dropdown + model selector. -->
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select id="usage-period-select" class="dash-select" onchange="window.usagePeriod=this.value;renderUsageHistory()">
+        <option value="today">Today</option>
+      </select>
+      <select id="usage-model-select" class="dash-select" onchange="window.usageModel=this.value;renderUsageHistory()"
+              style="min-width:160px">
+        <option value="">All Models</option>
+      </select>
+    </div>
+  </div>
+  <div class="card-body" id="usage-history-card"></div>
+</div>
+
+<!-- Cache Observability -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+    <span class="title">Cache</span>
+  </div>
+  <div class="card-body" id="cache-card"></div>
+</div>
+
+<!-- Scheduler / Batch Distribution -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>
+    <span class="title">Scheduler</span>
+  </div>
+  <div class="card-body" id="scheduler-card"></div>
+</div>
+
+<!-- Requests -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <span class="title">Requests</span>
+  </div>
+  <div class="card-body" id="requests-card"></div>
+</div>
+
+<!-- Health -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+    <span class="title">Health</span>
+  </div>
+  <div class="card-body" id="health-card"></div>
+</div>
+
+<!-- API Endpoints -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    <span class="title">API Endpoints</span>
+  </div>
+  <div class="card-body" id="api-endpoints-card"></div>
+</div>
+
+<!-- Engine Versions -->
+<div class="card">
+  <div class="card-header">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <span class="title">Engine Versions</span>
+  </div>
+  <div class="card-body" id="engine-versions-card"></div>
+</div>
+
+</div>
+
+<script>
+const fmt = (x, d=1) => x == null ? '—' : Number(x).toLocaleString(undefined, {maximumFractionDigits: d});
+const gb = x => x == null ? '—' : (x).toFixed(2) + ' GB';
+// Compact number formatting (oMLX style): 48.8M, 675.6K, 334
+const fmtCompact = x => {
+  if (x == null) return '—';
+  const n = Number(x);
+  if (Math.abs(n) >= 1e9) return (n / 1e9).toFixed(1) + 'B';
+  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return n.toLocaleString(undefined, {maximumFractionDigits: 0});
+};
+
+// Initialize usage scope
+window.usageScope = 'session';
+window.selectedModel = '';
+window.usageModel = '';
+
+function updateScopeButtons() {
+  const sessionBtn = document.getElementById('scope-session');
+  const alltimeBtn = document.getElementById('scope-alltime');
+  const clearBtn = document.getElementById('clear-btn');
+  if (window.usageScope === 'session') {
+    sessionBtn.style.background = 'rgb(var(--neutral-900))';
+    sessionBtn.style.color = 'white';
+    alltimeBtn.style.background = 'white';
+    alltimeBtn.style.color = 'rgb(var(--neutral-700))';
+    // Clear only resets the session counter, so show it only in Session scope.
+    // In All Time scope there's nothing to clear (All Time is the permanent
+    // history), so hide the button to avoid a no-op that looks broken.
+    if (clearBtn) clearBtn.style.display = 'flex';
+  } else {
+    alltimeBtn.style.background = 'rgb(var(--neutral-900))';
+    alltimeBtn.style.color = 'white';
+    sessionBtn.style.background = 'white';
+    sessionBtn.style.color = 'rgb(var(--neutral-700))';
+    if (clearBtn) clearBtn.style.display = 'none';
+  }
+}
+
+function populateModelSelector(models) {
+  const selector = document.getElementById('model-selector');
+  if (!selector) return;
+  
+  // Save current selection
+  const currentValue = selector.value;
+  
+  // Clear existing options except "All Models"
+  selector.innerHTML = '<option value="">All Models</option>';
+  
+  // Add model options
+  models.forEach(m => {
+    const option = document.createElement('option');
+    option.value = m.id;
+    option.textContent = m.id;
+    selector.appendChild(option);
+  });
+  
+  // Restore selection if still valid
+  if (currentValue && models.some(m => m.id === currentValue)) {
+    selector.value = currentValue;
+  }
+}
+
+async function clearStats() {
+  try {
+    await fetch('/api/clear-stats', { method: 'POST' });
+    tick(); // Refresh after clearing
+  } catch(e) {
+    console.error('Failed to clear stats:', e);
+  }
+}
+
+// Copy text to clipboard with visual feedback. Handles secure-context issues:
+// navigator.clipboard needs HTTPS/localhost; if unavailable or denied, fall back
+// to execCommand, and if THAT fails, show the text in a prompt so the user can
+// copy manually rather than silently failing.
+function copyText(text, btn) {
+  const feedback = (ok) => {
+    if (!btn) return;
+    const orig = btn.innerHTML;
+    btn.innerHTML = ok ? '✓' : '✗';
+    btn.style.color = ok ? 'rgb(var(--green-500))' : 'rgb(var(--red-500))';
+    setTimeout(() => { btn.innerHTML = orig; btn.style.color = ''; }, 1200);
+  };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch(e) { ok = false; }
+    document.body.removeChild(ta);
+    if (ok) { feedback(true); return; }
+    // Last resort: show a prompt so the user can copy manually
+    feedback(false);
+    window.prompt('Copy failed — select and copy manually:', text);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => feedback(true)).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+async function tick() {
+  try {
+    updateScopeButtons();
+    const resp = await fetch('/api/data');
+    const d = await resp.json();
+    
+    if (d.error) {
+      document.getElementById('sub').textContent = d.error;
+      document.getElementById('status-dot').className = 'dot err';
+      return;
+    }
+    
+    // Status dot
+    const dot = document.getElementById('status-dot');
+    if (d.ready && d.memory_pressure === 'normal' && d.thermal_state === 'nominal') {
+      dot.className = 'dot ok';
+    } else if (d.memory_pressure === 'warning' || d.thermal_state === 'fair') {
+      dot.className = 'dot warn';
+    } else {
+      dot.className = 'dot err';
+    }
+    
+    // Sub header
+    const uptime = d.uptime_s > 3600 ? (d.uptime_s/3600).toFixed(1)+'h' :
+                   d.uptime_s > 60 ? (d.uptime_s/60).toFixed(0)+'m' :
+                   d.uptime_s.toFixed(0)+'s';
+    document.getElementById('sub').textContent =
+      `PID ${d.pid} · ${d.model} · up ${uptime} · ${d.requests_active}/${d.requests_capacity} active`;
+    
+    // Populate model selector
+    if (d.models && d.models.length > 0) {
+      populateModelSelector(d.models);
+    }
+    
+    // Last update timestamp
+    const now = new Date();
+    document.getElementById('last-update').textContent = 
+      `Last updated: ${now.toLocaleTimeString()} · polling every 2s`;
+    
+    // Stat tiles - matching oMLX serving stats: Requests, Total Prefill Tokens, Cached Tokens, Cache Efficiency
+    // Memory gauge: measure against full system RAM (fetched dynamically), but still show the governor limit
+    const SYSTEM_RAM_GB = window.systemRamGb || 96;  // Fallback to 96 if not yet loaded
+    const memPct = (d.mem_current_gb / SYSTEM_RAM_GB) * 100;
+    const tm = d.token_metrics || {};
+    
+    // Get session or all-time stats based on toggle.
+    // Use ?? (not ||) so a legitimate 0 delta is preserved; NEVER fall back to
+    // d.requests_completed / tm.* because those are Splash's CUMULATIVE
+    // since-server-start counters — mixing them in made the tiles "jump" between
+    // the small session number and the large cumulative number (looked like a reset).
+    const usageStats = window.usageScope === 'alltime' ? (d.usage_alltime || {}) : (d.usage_session || {});
+    const requests = usageStats.requests ?? 0;
+    const promptTokens = usageStats.prompt_tokens ?? 0;
+    const cachedTokens = usageStats.cached_tokens ?? 0;
+    const cacheEff = d.cache_hit_rate || 0;
+    
+    // Cache Efficiency is the server's true cache hit ratio (prefix hits / total
+    // cache-reuse opportunities), read live from Splash. It is a server-health
+    // metric, NOT session-scoped — so it does not reset with the Clear button.
+    // The tooltip makes that explicit so it isn't mistaken for a session number.
+    const tiles = [
+      { label: 'Requests', value: fmt(requests, 0), unit: '' },
+      { label: 'Total Prefill Tokens', value: fmt(promptTokens, 0), unit: '' },
+      { label: 'Cached Tokens', value: fmt(cachedTokens, 0), unit: '' },
+      { label: 'Cache Efficiency', value: cacheEff.toFixed(1), unit: '%',
+        title: 'Server-wide cache hit rate (prefix hits / total cache reuse). Live from Splash — not session-scoped, so it does not reset with Clear.' },
+    ];
+    document.getElementById('stat-grid').innerHTML = tiles.map(t =>
+      `<div class="stat-tile"${t.title ? ` title="${t.title}"` : ''}>
+        <div class="label">${t.label}</div>
+        <div class="value">${t.value}<span class="unit">${t.unit}</span></div>
+      </div>`
+    ).join('');
+    
+    // Speed stats - using rolling averages (oMLX-style)
+    const avgPrefillTps = d.avg_prefill_tps || 0;
+    const avgGenTps = d.avg_gen_tps || 0;
+    document.getElementById('prefill-tps').textContent = avgPrefillTps > 0 ? avgPrefillTps.toFixed(1) + ' tok/s' : '—';
+    document.getElementById('gen-tps').textContent = avgGenTps > 0 ? avgGenTps.toFixed(1) + ' tok/s' : '—';
+    
+    // Memory Pressure Gauge (integrated into Active Models section)
+    const memCls = memPct < 60 ? 'ok' : memPct < 80 ? 'warn' : 'bad';
+    
+    // Populate memory breakdown sidebar (always visible, no toggle needed)
+    const accounts = d.memory_accounts || [];
+    
+    // Friendly names for memory accounts
+    const accountLabels = {
+      'fixed': 'Model Weights',
+      'kv': 'KV Cache',
+      'states': 'Prefix Cache (PLE)',
+      'state_staging': 'State Staging Buffer',
+      'hot_kv': 'Hot KV Buffer',
+      'kv_staging': 'KV Staging Buffer',
+      'vision_arena': 'Vision Arena',
+      'embeddings': 'Embeddings'
+    };
+    
+    let sidebarHtml = '';
+    if (accounts.length > 0) {
+      // Filter out zero-capacity accounts and sort by current usage
+      const relevantAccounts = accounts.filter(a => a.cap_bytes > 0).sort((a, b) => b.current_bytes - a.current_bytes);
+      
+      sidebarHtml += '<div style="display:flex;flex-direction:column;gap:8px;font-size:12px">';
+      relevantAccounts.forEach(acc => {
+        const current = acc.current_bytes / (1024**3);
+        const cap = acc.cap_bytes / (1024**3);
+        const label = accountLabels[acc.name] || acc.name;
+        // Show as percentage of total Splash memory, with capacity note
+        const totalMem = d.mem_current_gb || 1;
+        const pctOfTotal = (current / totalMem * 100);
+        
+        sidebarHtml += `
+          <div style="padding:6px 0;border-bottom:1px solid rgb(var(--neutral-200))">
+            <div style="display:flex;justify-content:space-between;margin-bottom:2px">
+              <span style="color:rgb(var(--neutral-600));font-weight:500">${label}</span>
+              <span style="font-weight:600">${current.toFixed(2)} GB</span>
+            </div>
+            <div style="font-size:11px;color:rgb(var(--neutral-500))">
+              ${pctOfTotal.toFixed(0)}% of total${cap !== current ? ` · cap: ${cap.toFixed(2)} GB` : ''}
+            </div>
+          </div>
+        `;
+      });
+      sidebarHtml += '</div>';
+    } else {
+      sidebarHtml = '<div style="font-size:12px;color:rgb(var(--neutral-400))">No breakdown available</div>';
+    }
+    
+    document.getElementById('memory-breakdown-content').innerHTML = sidebarHtml;
+    
+    document.getElementById('memory-pressure-gauge').innerHTML = `
+      <div style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span style="font-size:13px;font-weight:600;color:rgb(var(--neutral-700))">Splash Memory</span>
+          <span style="font-size:13px;font-weight:600">${d.mem_current_gb.toFixed(2)} / ${d.gov_limit_gb.toFixed(1)} GB <span style="color:rgb(var(--neutral-500));font-weight:400">(of ${SYSTEM_RAM_GB} GB)</span></span>
+        </div>
+        <div class="gauge-track" style="margin-bottom:8px;position:relative">
+          <div class="gauge-fill ${memCls}" style="width:${Math.min(100, memPct)}%"></div>
+          <div class="gauge-fill-right" style="width:${window.systemNonSplashPct ? Math.min(100, window.systemNonSplashPct) : 0}%"></div>
+          <div class="gauge-limit-marker" style="left:${(d.gov_limit_gb / SYSTEM_RAM_GB * 100)}%"></div>
+          <div class="gauge-limit-label" style="left:${(d.gov_limit_gb / SYSTEM_RAM_GB * 100)}%">${d.gov_limit_gb.toFixed(0)}G limit</div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:rgb(var(--neutral-500));margin-bottom:12px">
+          <span>Splash: ${d.mem_current_gb.toFixed(1)} GB</span>
+          <span>System (non-Splash): ${window.systemNonSplashGb ? window.systemNonSplashGb.toFixed(1) + ' GB' : '—'}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
+          <div><span style="color:rgb(var(--neutral-500))">Peak:</span> <span style="font-weight:600">${gb(d.mem_peak_gb)}</span></div>
+          <div><span style="color:rgb(var(--neutral-500))">Charged:</span> <span style="font-weight:600">${gb(d.gov_charged_gb)}</span></div>
+          <div><span style="color:rgb(var(--neutral-500))">Headroom:</span> <span class="${d.gov_headroom_gb > 10 ? 'ok' : 'warn'}" style="font-weight:600">${gb(d.gov_headroom_gb)}</span></div>
+          <div><span style="color:rgb(var(--neutral-500))">KV Capacity:</span> <span style="font-weight:600">${gb(d.kv_capacity_gb)}</span></div>
+        </div>
+      </div>
+    `;
+    
+    // Fetch system memory info asynchronously
+    fetch('/api/system-memory')
+      .then(r => r.json())
+      .then(sysMem => {
+        // Store total RAM for gauge calculations
+        if (sysMem.total_gb) {
+          window.systemRamGb = sysMem.total_gb;
+          // Calculate non-Splash system memory (total used - Splash memory)
+          window.systemNonSplashGb = Math.max(0, sysMem.used_gb - d.mem_current_gb);
+          // Calculate percentage for the right-side fill
+          window.systemNonSplashPct = (window.systemNonSplashGb / sysMem.total_gb) * 100;
+        }
+        const el = document.getElementById('system-memory-info');
+        const headerEl = document.getElementById('system-memory-header');
+        if (el && sysMem.total_gb) {
+          // Update header with actual total
+          if (headerEl) {
+            headerEl.textContent = `System Memory (${sysMem.total_gb.toFixed(0)} GB total)`;
+          }
+          const usedPct = (sysMem.used_gb / sysMem.total_gb * 100);
+          const usedCls = usedPct < 70 ? 'ok' : usedPct < 85 ? 'warn' : 'bad';
+          const sysMemHtml = `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <div>Used: <span class="${usedCls}" style="font-weight:600">${sysMem.used_gb.toFixed(1)} GB (${usedPct.toFixed(0)}%)</span></div>
+              <div>Free: <span style="font-weight:600">${sysMem.free_gb.toFixed(1)} GB</span></div>
+            </div>
+            ${sysMem.platform === 'darwin' ? `
+            <div style="margin-top:6px;font-size:11px;color:rgb(var(--neutral-400))">
+              Note: Splash uses Metal unified memory (not visible in process RSS)
+            </div>
+            ` : ''}
+          `;
+          // Cache HTML to prevent jitter
+          if (el.dataset.lastHtml !== sysMemHtml) {
+            el.innerHTML = sysMemHtml;
+            el.dataset.lastHtml = sysMemHtml;
+          }
+        } else if (el) {
+          el.textContent = 'System memory info unavailable';
+        }
+      })
+      .catch(() => {
+        const el = document.getElementById('system-memory-info');
+        if (el) el.textContent = 'System memory info unavailable';
+      });
+    
+    // Active Models card - matching oMLX layout with lane display
+    const models = d.models || [];
+    const activeRequests = d.active_requests || [];
+    // Use lane tracker's active lanes for status (Splash's active_request_count is unreliable)
+    const activeLanes = d.active_lanes || [];
+    const activeCount = activeLanes.length;  // Use actual lane count from tracker
+    const maxLanes = d.max_concurrent_requests || 8;
+    const maxContext = d.max_context || 0;
+    const kvCapacityTokens = d.kv_capacity_tokens || 0;
+    
+    // Current lanes = number of active requests (not historical batch widths)
+    const currentLanes = activeCount;
+    
+    const modelsHtml = models.length > 0 ? models.map(m => {
+      // Use activeCount from Splash for status (not tracker's parsed requests)
+      const prefilling = 0;  // Splash doesn't expose per-request phase details
+      const generating = activeCount;
+      
+      // Determine status indicator (matching oMLX)
+      let statusIndicator = '';
+      let statusText = '';
+      if (generating > 0) {
+        statusIndicator = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e"></span>';
+        statusText = generating + ' req';
+      } else {
+        statusIndicator = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#d4d4d8"></span>';
+        statusText = 'Idle';
+      }
+      
+      let html = `
+        <div style="padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <div style="display:flex;align-items:center;gap:8px">
+              ${statusIndicator}
+              <span style="font-size:14px;font-weight:600;color:rgb(var(--neutral-900))">${m.id}</span>
+            </div>
+            <span style="font-size:12px;color:rgb(var(--neutral-500))">${statusText}</span>
+          </div>
+          <div style="font-size:12px;color:rgb(var(--neutral-500));margin-bottom:8px">
+            Context: ${fmt(m.context_length || m.max_model_len || 0, 0)} tokens
+            ${m.vision ? ' · Vision' : ''}
+            ${maxContext > 0 ? ` · Max: ${fmt(maxContext, 0)}` : ''}
+            ${kvCapacityTokens > 0 ? ` · KV: ${fmt(kvCapacityTokens, 0)} tok` : ''}
+          </div>
+          
+          <!-- Lane usage display -->
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <span style="font-size:11px;color:rgb(var(--neutral-500))">Lanes:</span>
+            <div style="display:flex;gap:3px">
+      `;
+      
+      // Show lane indicators (filled = active, empty = available)
+      for (let i = 1; i <= maxLanes; i++) {
+        const isActive = i <= currentLanes;
+        const color = isActive ? 'rgb(var(--green-500))' : 'rgb(var(--neutral-200))';
+        html += `<div style="width:12px;height:12px;border-radius:3px;background:${color}" title="Lane ${i}${isActive ? ' (active)' : ''}"></div>`;
+      }
+      
+      html += `
+            </div>
+            <span style="font-size:11px;color:rgb(var(--neutral-500))">${currentLanes}/${maxLanes}</span>
+          </div>
+      `;
+      
+      // Show live requests for this model (oMLX-style sub-rows)
+      if (requests.length > 0) {
+        html += `<div style="margin-top:8px;margin-left:16px">`;
+        requests.forEach(req => {
+          const isPrefill = req.status === 'prefilling';
+          const dotColor = isPrefill ? '#3b82f6' : '#22c55e';
+          const progressPct = req.estimated_progress.toFixed(0);
+          
+          if (isPrefill) {
+            // Prefill sub-row (oMLX style)
+            html += `
+              <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:11px">
+                <span style="font-family:monospace;color:rgb(var(--neutral-400));width:60px">#${req.id}</span>
+                <div style="flex:1;height:6px;background:rgb(var(--neutral-100));border-radius:3px;overflow:hidden;max-width:120px">
+                  <div style="height:100%;background:#60a5fa;border-radius:3px;width:${progressPct}%;transition:width 0.3s"></div>
+                </div>
+                <span style="color:#3b82f6;font-weight:600;width:35px;text-align:right">${progressPct}%</span>
+                <span style="color:rgb(var(--neutral-400))">${fmt(req.processed_tokens, 0)} / ${fmt(req.total_tokens, 0)} tok</span>
+                <span style="color:rgb(var(--neutral-400))">${req.elapsed_s.toFixed(1)}s</span>
+              </div>
+            `;
+          } else {
+            // Generating sub-row (oMLX style)
+            html += `
+              <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:11px">
+                <span style="font-family:monospace;color:rgb(var(--neutral-400));width:60px">#${req.id}</span>
+                <span style="display:inline-flex;align-items:center;gap:4px">
+                  <span style="width:6px;height:6px;border-radius:50%;background:#4ade80;animation:pulse 2s infinite"></span>
+                  <span style="color:#16a34a;font-weight:600">Generating</span>
+                </span>
+                <span style="color:rgb(var(--neutral-400))">${fmt(req.output_tokens || req.processed_tokens, 0)} tok</span>
+                ${req.tok_s > 0 ? `<span style="color:rgb(var(--neutral-400))">${req.tok_s.toFixed(1)} tok/s</span>` : ''}
+                <span style="color:rgb(var(--neutral-400))">${req.elapsed_s.toFixed(1)}s</span>
+              </div>
+            `;
+          }
+        });
+        html += `</div>`;
+      }
+      
+      // Show active lanes attached to this model (from lane tracker)
+      const activeLanes = d.active_lanes || [];
+      const batchTotal = d.batch_total_tps || 0;
+      const batchWidth = d.batch_width || 0;
+      
+      // Always show the lanes area (even when empty)
+      html += `<div style="margin-top:12px;margin-left:16px;padding-top:12px;border-top:1px solid rgb(var(--neutral-100))">`;
+      html += `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">`;
+      
+      // Left side: lane boxes
+      html += `<div style="flex:1">`;
+      html += `<div style="font-size:11px;font-weight:600;color:rgb(var(--neutral-600));margin-bottom:8px;min-height:14px">Active Lanes</div>`;
+      
+      // Fixed-height container to prevent reflow
+      html += `<div style="min-height:80px;display:flex;gap:8px;flex-wrap:wrap;align-content:flex-start">`;
+      
+      if (activeLanes.length > 0) {
+        activeLanes.forEach(lane => {
+          const isCompleted = lane.status === 'completed';
+          const statusColor = isCompleted ? '#6b7280' : (lane.status === 'decoding' ? '#22c55e' : '#3b82f6');
+          const statusText = isCompleted ? 'Done' : (lane.status === 'decoding' ? 'Decoding' : 'Prefill');
+          const laneLabel = lane.slot ? `Lane ${lane.slot}` : `Req ${lane.id}`;
+          
+          html += `
+            <div style="
+              background: ${isCompleted ? 'rgb(var(--neutral-50))' : 'rgb(var(--neutral-100))'};
+              border: 1px solid ${isCompleted ? 'rgb(var(--neutral-200))' : statusColor};
+              border-radius: 6px;
+              padding: 8px 12px;
+              font-size: 11px;
+              min-width: 100px;
+              height: 64px;
+              box-sizing: border-box;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+            ">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;min-height:14px">
+                <span style="width:6px;height:6px;border-radius:50%;background:${statusColor};flex-shrink:0"></span>
+                <span style="font-weight:600;color:rgb(var(--neutral-700))">${laneLabel}</span>
+              </div>
+              <div style="color:rgb(var(--neutral-600));font-size:10px;min-height:13px;line-height:1.2">
+                ${statusText} · ${lane.elapsed_s.toFixed(1)}s
+              </div>
+              <div style="color:rgb(var(--neutral-500));font-size:10px;margin-top:2px;min-height:13px;line-height:1.2">
+                req ${lane.id}
+              </div>
+            </div>
+          `;
+        });
+      } else {
+        // Empty state - maintains same height
+        html += `<div style="color:rgb(var(--neutral-400));font-size:11px;display:flex;align-items:center;height:64px">No active lanes</div>`;
+      }
+      
+      html += `</div>`; // Close lane boxes container
+      html += `</div>`; // Close left side
+      
+      // Right side: speed summary (always visible, static layout)
+      html += `<div style="text-align:right;min-width:140px;padding-top:20px">`;
+      html += `<div style="font-size:10px;color:rgb(var(--neutral-500));text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">Throughput</div>`;
+      
+      // Fixed layout: always show the same structure, just update numbers
+      // When no active lanes, show dash instead of last known total
+      const hasActiveLanes = activeLanes.length > 0;
+      const displayTotal = hasActiveLanes && batchTotal > 0 ? batchTotal.toFixed(0) : '—';
+      
+      html += `<div style="font-size:18px;font-weight:700;color:rgb(var(--neutral-700));min-height:22px">${displayTotal}</div>`;
+      html += `<div style="font-size:11px;color:rgb(var(--neutral-500));min-height:14px">tok/s</div>`;
+      
+      // Per-lane line (only visible when multiple lanes)
+      if (hasActiveLanes && batchTotal > 0 && activeLanes.length > 1) {
+        const perLane = batchTotal / activeLanes.length;
+        html += `<div style="font-size:12px;color:rgb(var(--neutral-600));margin-top:4px;min-height:16px">~${perLane.toFixed(0)} tok/s per lane</div>`;
+      } else if (hasActiveLanes && batchTotal > 0 && activeLanes.length === 1) {
+        html += `<div style="font-size:12px;color:rgb(var(--neutral-400));margin-top:4px;min-height:16px">single lane</div>`;
+      } else {
+        html += `<div style="font-size:12px;color:rgb(var(--neutral-400));margin-top:4px;min-height:16px">—</div>`;
+      }
+      
+      html += `</div>`;
+      
+      html += `</div>`; // Close flex container
+      html += `</div>`; // Close main container
+      
+      html += `</div>`;
+      return html;
+    }).join('') : '<div class="muted">No models loaded</div>';
+    
+    // Cache the HTML and only update if it changed (prevents jitter from DOM replacement)
+    const activeModelsCard = document.getElementById('active-models-card');
+    if (activeModelsCard.dataset.lastHtml !== modelsHtml) {
+      activeModelsCard.innerHTML = modelsHtml;
+      activeModelsCard.dataset.lastHtml = modelsHtml;
+    }
+    
+    // Cache card
+    const cr = d.cache_reuses || {};
+    const totalCr = Object.values(cr).reduce((a,b) => a+b, 0);
+    const prefixPct = totalCr > 0 ? (cr.prefix_end || 0) / totalCr * 100 : 0;
+    document.getElementById('cache-card').innerHTML = `
+      <div style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:8px">
+          <span style="font-size:13px;color:rgb(var(--neutral-500))">Cache Hit Rate</span>
+          <span style="font-size:13px;font-weight:600">${d.cache_hit_rate.toFixed(1)}%</span>
+        </div>
+        <div class="gauge-track">
+          <div class="gauge-fill ok" style="width:${prefixPct}%"></div>
+        </div>
+      </div>
+      <div class="row"><span class="k">Prefix Hits</span><span class="v ok">${fmt(cr.prefix_end || 0, 0)}</span></div>
+      <div class="row"><span class="k">No Match</span><span class="v">${fmt(cr.nothing_matched || 0, 0)}</span></div>
+      <div class="row"><span class="k">KV w/o State</span><span class="v">${fmt(cr.kv_without_state || 0, 0)}</span></div>
+      <div class="row"><span class="k">Disk Read Failed</span><span class="v ${(cr.disk_read_failed || 0) > 0 ? 'bad' : 'ok'}">${fmt(cr.disk_read_failed || 0, 0)}</span></div>
+    `;
+    
+    // Scheduler card
+    const bd = d.batch_dist || {};
+    const batchHtml = Object.entries(bd).sort((a,b) => parseInt(a[0]) - parseInt(b[0])).map(([k, v]) =>
+      `<div class="batch-item"><div class="num">${fmt(v, 0)}</div><div class="lbl">Batch ${k}</div></div>`
+    ).join('');
+    document.getElementById('scheduler-card').innerHTML = `
+      <div class="row"><span class="k">Queued</span><span class="v ${d.sched_queued > 0 ? 'warn' : 'ok'}">${d.sched_queued}</span></div>
+      <div class="row"><span class="k">Prefilling</span><span class="v">${d.sched_prefilling}</span></div>
+      <div class="row"><span class="k">Decoding</span><span class="v">${d.sched_decoding}</span></div>
+      <div style="margin-top:16px">
+        <div style="font-size:12px;color:rgb(var(--neutral-500));margin-bottom:8px">Batch Distribution</div>
+        <div class="batch-grid">${batchHtml || '<span class="muted">No data</span>'}</div>
+      </div>
+    `;
+    
+    // Requests card
+    document.getElementById('requests-card').innerHTML = `
+      <div class="row"><span class="k">Submitted</span><span class="v">${fmt(d.requests_submitted, 0)}</span></div>
+      <div class="row"><span class="k">Completed</span><span class="v ok">${fmt(d.requests_completed, 0)}</span></div>
+      <div class="row"><span class="k">Failed</span><span class="v ${d.requests_failed > 0 ? 'bad' : 'ok'}">${fmt(d.requests_failed, 0)}</span></div>
+      <div class="row"><span class="k">Cancelled</span><span class="v">${fmt(d.requests_cancelled, 0)}</span></div>
+      <div class="row"><span class="k">Timed Out</span><span class="v">${fmt(d.requests_timed_out, 0)}</span></div>
+    `;
+    
+    // Health card
+    document.getElementById('health-card').innerHTML = `
+      <div class="row"><span class="k">Ready</span><span class="v ${d.ready ? 'ok' : 'bad'}">${d.ready ? 'Yes' : 'No'}</span></div>
+      <div class="row"><span class="k">Memory Pressure</span><span class="v ${d.memory_pressure === 'normal' ? 'ok' : 'warn'}">${d.memory_pressure}</span></div>
+      <div class="row"><span class="k">Thermal State</span><span class="v ${d.thermal_state === 'nominal' ? 'ok' : 'warn'}">${d.thermal_state}</span></div>
+      <div class="row"><span class="k">Max Tick</span><span class="v">${d.max_tick_ms.toFixed(1)} ms</span></div>
+      <div class="row"><span class="k">Tick p99</span><span class="v">${d.tick_p99_ms.toFixed(2)} ms</span></div>
+    `;
+    
+    // API Endpoints card
+    const endpoints = [
+      { path: '/v1/chat/completions', method: 'POST', desc: 'Chat completions (OpenAI-compatible)' },
+      { path: '/v1/completions', method: 'POST', desc: 'Text completions' },
+      { path: '/v1/models', method: 'GET', desc: 'List available models' },
+      { path: '/status', method: 'GET', desc: 'Server status and metrics' },
+      { path: '/metrics', method: 'GET', desc: 'Prometheus metrics' },
+    ];
+    const endpointsHtml = endpoints.map(e => `
+      <div class="row">
+        <span class="k"><code style="font-size:12px;background:rgb(var(--neutral-100));padding:2px 6px;border-radius:4px">${e.method} ${e.path}</code></span>
+        <span class="v muted" style="font-size:12px;font-weight:400">${e.desc}</span>
+      </div>
+    `).join('');
+    document.getElementById('api-endpoints-card').innerHTML = endpointsHtml;
+    
+    // Engine Versions card
+    const versions = [
+      { name: 'Splash', version: '1.8.0' },
+      { name: 'Model', version: d.model || 'unknown' },
+      { name: 'KV Format', version: 'int8' },
+      { name: 'Max Context', version: fmt(d.max_context, 0) + ' tokens' },
+    ];
+    const versionsHtml = versions.map(v => `
+      <div class="row">
+        <span class="k">${v.name}</span>
+        <span class="v">${v.version}</span>
+      </div>
+    `).join('');
+    document.getElementById('engine-versions-card').innerHTML = versionsHtml;
+    
+    // Usage History card (oMLX-style: period dropdown, stat tiles, model row, heatmap)
+    const usagePeriods = d.usage_periods || {};
+    const heatmap = d.usage_heatmap || [];
+    const servedModel = d.model || 'unknown';
+    const outputTokS = d.avg_gen_tps || d.gen_tps || 0;
+
+    // Period options (default: Today, like oMLX). Matches oMLX: Today, Yesterday,
+    // 7 Days, 30 Days, 90 Days, This Month (+ Session/All Time). Defined before
+    // the header-dropdown sync below, which references it.
+    const PERIOD_OPTIONS = [
+      { id: 'today', label: 'Today' },
+      { id: 'yesterday', label: 'Yesterday' },
+      { id: '7d', label: '7 Days' },
+      { id: '30d', label: '30 Days' },
+      { id: '90d', label: '90 Days' },
+      { id: 'month', label: 'This Month' },
+      { id: 'session', label: 'Session' },
+      { id: 'alltime', label: 'All Time' },
+    ];
+
+    // Keep the header period dropdown in sync with window.usagePeriod, and
+    // populate the header model selector from the available models. Both live in
+    // the static card header (not re-rendered here), so we update them in place.
+    const periodSelectEl = document.getElementById('usage-period-select');
+    if (periodSelectEl) {
+      // Rebuild options only if needed, preserving the current selection.
+      const desired = PERIOD_OPTIONS.map(p => p.id).join(',');
+      const current = Array.from(periodSelectEl.options).map(o => o.value).join(',');
+      if (desired !== current) {
+        periodSelectEl.innerHTML = PERIOD_OPTIONS.map(p =>
+          `<option value="${p.id}">${p.label}</option>`).join('');
+      }
+      periodSelectEl.value = window.usagePeriod || 'today';
+    }
+    const usageModelEl = document.getElementById('usage-model-select');
+    if (usageModelEl && d.models && d.models.length) {
+      const desired = d.models.map(m => m.id).join(',');
+      const current = Array.from(usageModelEl.options).map(o => o.value).join(',');
+      if (desired !== current) {
+        usageModelEl.innerHTML = '<option value="">All Models</option>' +
+          d.models.map(m => `<option value="${m.id}">${m.id}</option>`).join('');
+      }
+      // Preserve selection if still valid
+      if (window.usageModel && d.models.some(m => m.id === window.usageModel)) {
+        usageModelEl.value = window.usageModel;
+      } else {
+        usageModelEl.value = '';
+        window.usageModel = '';
+      }
+    }
+
+    if (window.usagePeriod === undefined) window.usagePeriod = 'today';
+
+    function renderUsageHistory() {
+      const period = window.usagePeriod || 'today';
+      const stats = usagePeriods[period] || {};
+      const periodLabel = (PERIOD_OPTIONS.find(p => p.id === period) || {label: 'Today'}).label;
+
+      // 5 stat tiles (oMLX order): Requests, Total Tokens, Prompt, Output, Cached
+      const tiles = [
+        { label: 'Requests', value: fmtCompact(stats.requests || 0) },
+        { label: 'Total Tokens', value: fmtCompact(stats.total_tokens || 0) },
+        { label: 'Prompt Tokens', value: fmtCompact(stats.prompt_tokens || 0) },
+        { label: 'Output Tokens', value: fmtCompact(stats.output_tokens || 0) },
+        { label: 'Cached Tokens', value: fmtCompact(stats.cached_tokens || 0) },
+      ];
+      const tilesHtml = `<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px">` +
+        tiles.map(t => `
+          <div style="background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:12px;padding:12px 14px">
+            <div style="font-size:11px;font-weight:600;color:rgb(var(--neutral-500));text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">${t.label}</div>
+            <div style="font-size:22px;font-weight:700;color:rgb(var(--neutral-900));font-variant-numeric:tabular-nums">${t.value}</div>
+          </div>`).join('') + `</div>`;
+
+      // Model detail row (oMLX table): Model | Requests | Prompt | Output | Cached | Total | Output tok/s
+      // Model column flexes to absorb all extra width; numeric columns are pinned narrow
+      // (fixed px, not fr) so they stay compact and the model name gets the room.
+      // Proportional split: Model = 40% of width, six numeric columns share the
+      // remaining 60% equally. 4fr : 1fr x6 => 40% / 10% each.
+      const modelColWidth = '4fr';
+      const numColWidth = '1fr';
+      const gridTemplate = `${modelColWidth} ${numColWidth} ${numColWidth} ${numColWidth} ${numColWidth} ${numColWidth} ${numColWidth}`;
+      const copyIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+      const modelRow = `
+        <div style="border:1px solid rgb(var(--neutral-200));border-radius:12px;overflow:hidden;margin-bottom:16px">
+          <div style="display:grid;grid-template-columns:${gridTemplate};gap:8px;padding:10px 14px;background:rgb(var(--neutral-50));border-bottom:1px solid rgb(var(--neutral-200));font-size:11px;font-weight:600;color:rgb(var(--neutral-500));text-transform:uppercase;letter-spacing:0.04em">
+            <div>Model</div><div>Requests</div><div>Prompt</div><div>Output</div><div>Cached</div><div>Total</div><div>Out tok/s</div>
+          </div>
+          <div style="display:grid;grid-template-columns:${gridTemplate};gap:8px;padding:12px 14px;font-size:13px;align-items:center">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+              <span style="font-weight:600;color:rgb(var(--neutral-900));word-break:break-all;line-height:1.3" title="${servedModel}">${servedModel}</span>
+              <button onclick="copyText('${servedModel.replace(/'/g, "\\'")}', this)" title="Copy model name"
+                      style="flex-shrink:0;background:none;border:none;cursor:pointer;color:rgb(var(--neutral-400));padding:2px;display:inline-flex;align-items:center">${copyIcon}</button>
+            </div>
+            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.requests || 0)}</div>
+            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.prompt_tokens || 0)}</div>
+            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.output_tokens || 0)}</div>
+            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.cached_tokens || 0)}</div>
+            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.total_tokens || 0)}</div>
+            <div style="font-variant-numeric:tabular-nums;color:rgb(var(--green-500));font-weight:600">${outputTokS > 0 ? outputTokS.toFixed(1) : '—'}</div>
+          </div>
+        </div>`;
+
+      // Heatmap: compute max across all hours for scaling, hour labels, day rows
+      let heatmapHtml = '';
+      if (heatmap.length > 0) {
+        let maxTokens = 0;
+        heatmap.forEach(day => day.hours.forEach(h => { if (h.tokens > maxTokens) maxTokens = h.tokens; }));
+        // Hour labels placed in their correct grid column (hour h -> column h+1),
+        // left-aligned so each label marks the start of that hour's box. Empty
+        // columns keep the 24-col grid so alignment matches the cells above.
+        const labelHours = [0,3,6,9,12,15,18,21];
+        const hourLabels = Array.from({length: 24}, (_, i) => {
+          if (labelHours.includes(i)) {
+            return `<div style="grid-column:${i+1};font-size:10px;color:rgb(var(--neutral-400));text-align:left">${String(i).padStart(2,'0')}</div>`;
+          }
+          return `<div style="grid-column:${i+1}"></div>`;
+        }).join('');
+        const dayRows = heatmap.map(day => {
+          const cells = day.hours.map(h => {
+            const intensity = maxTokens > 0 ? h.tokens / maxTokens : 0;
+            const color = h.tokens > 0 ? `rgba(34, 197, 94, ${0.15 + intensity * 0.85})` : 'rgb(var(--neutral-100))';
+            return `<div title="${day.day} ${String(h.hour).padStart(2,'0')}:00 — ${h.tokens.toLocaleString()} tokens" style="height:10px;background:${color};border-radius:2px;cursor:pointer"></div>`;
+          }).join('');
+          return `
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+              <div style="font-size:11px;color:rgb(var(--neutral-500));width:80px;flex-shrink:0;font-variant-numeric:tabular-nums">${day.day}</div>
+              <div style="flex:1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px">${cells}</div>
+            </div>`;
+        }).join('');
+
+        // Bar overlay above the heatmap (oMLX style): vertical bars, one per hour
+        // column, height proportional to token count. Aligned to the same 24-col
+        // grid so each bar sits directly above its hour's box. Bars are anchored to
+        // the bottom of a fixed-height track so they "grow up" from the boxes.
+        const BAR_TRACK_PX = 56;
+        const barCells = (heatmap[0] ? heatmap[0].hours : Array.from({length:24},(_,i)=>({hour:i,tokens:0}))).map(h => {
+          const frac = maxTokens > 0 ? h.tokens / maxTokens : 0;
+          const barH = Math.round(frac * BAR_TRACK_PX);
+          const barColor = h.tokens > 0 ? 'rgb(var(--green-500))' : 'transparent';
+          return `<div title="${String(h.hour).padStart(2,'0')}:00 — ${h.tokens.toLocaleString()} tokens"
+                        style="display:flex;align-items:flex-end;height:${BAR_TRACK_PX}px" >
+                        <div style="width:100%;height:${barH}px;background:${barColor};border-radius:2px 2px 0 0"></div>
+                      </div>`;
+        }).join('');
+        const barRow = `
+          <div style="display:flex;align-items:flex-end;gap:8px;margin-bottom:10px">
+            <div style="width:80px;flex-shrink:0"></div>
+            <div style="flex:1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px;align-items:end">${barCells}</div>
+          </div>`;
+
+        heatmapHtml = `
+          <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900));margin-bottom:2px">Token Usage by Day and Hour</div>
+          <div style="font-size:11px;color:rgb(var(--neutral-500));margin-bottom:10px">00–23 hours · more vivid green means more tokens</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <span style="font-size:11px;color:rgb(var(--neutral-500))">Hourly trend</span>
+            <span style="font-size:11px;color:rgb(var(--neutral-500));font-variant-numeric:tabular-nums">${maxTokens.toLocaleString()}</span>
+          </div>
+          ${barRow}
+          ${dayRows}
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <div style="width:80px;flex-shrink:0"></div>
+            <div style="flex:1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px">${hourLabels}</div>
+          </div>`;
+      }
+
+      // The period + model dropdowns now live in the card header (static HTML),
+      // so the body only renders the period label and the data sections.
+      const html = `
+        <div style="display:flex;justify-content:flex-start;align-items:center;margin-bottom:16px">
+          <div style="font-size:11px;color:rgb(var(--neutral-500))">${periodLabel} · local aggregates</div>
+        </div>
+        ${tilesHtml}
+        ${modelRow}
+        ${heatmapHtml}
+      `;
+
+      document.getElementById('usage-history-card').innerHTML = html;
+    }
+    // Expose so the dropdown's inline onchange (global scope) can re-render.
+    // Without this the handler throws ReferenceError since the function is
+    // scoped inside tick().
+    window.renderUsageHistory = renderUsageHistory;
+    renderUsageHistory();
+    
+  } catch(e) {
+    document.getElementById('sub').textContent = 'Fetch error: ' + e.message;
+    document.getElementById('status-dot').className = 'dot err';
+  }
+}
+
+tick();
+setInterval(tick, 2000);
+</script>
+</body>
+</html>"""
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass  # Suppress request logging
+    
+    def do_POST(self):
+        if self.path == '/api/clear-stats':
+            # Clear usage history
+            from usage_history import get_usage_history
+            usage = get_usage_history()
+            usage.clear_session()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({'status': 'ok'}).encode())
+        else:
+            self.send_error(404)
+    
+    def do_GET(self):
+        if self.path == '/api/data':
+            data = get_dashboard_data()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+        elif self.path == '/api/system-memory':
+            # Get system memory info — cross-platform
+            import subprocess
+            import platform
+            try:
+                sys_name = platform.system().lower()
+                total_gb = 0
+                used_gb = 0
+                free_gb = 0
+                pages_free = pages_active = pages_wired = 0
+                
+                if sys_name == 'darwin':
+                    # macOS: vm_stat + sysctl hw.memsize
+                    result = subprocess.run(['vm_stat'], capture_output=True, text=True, timeout=5)
+                    lines = result.stdout.split('\n')
+                    page_size = 16384  # Default for Apple Silicon
+                    for line in lines:
+                        if 'page size of' in line:
+                            import re
+                            m = re.search(r'page size of (\d+)', line)
+                            if m:
+                                page_size = int(m.group(1))
+                        elif 'Pages free:' in line:
+                            pages_free = int(line.split(':')[1].strip().replace('.', ''))
+                        elif 'Pages active:' in line:
+                            pages_active = int(line.split(':')[1].strip().replace('.', ''))
+                        elif 'Pages wired down:' in line:
+                            pages_wired = int(line.split(':')[1].strip().replace('.', ''))
+                    try:
+                        mem_result = subprocess.run(['sysctl', '-n', 'hw.memsize'], 
+                                                   capture_output=True, text=True, timeout=5)
+                        total_gb = int(mem_result.stdout.strip()) / (1024**3)
+                    except:
+                        total_gb = 0
+                    used_gb = (pages_active + pages_wired) * page_size / (1024**3)
+                    free_gb = pages_free * page_size / (1024**3)
+                    
+                elif sys_name == 'linux':
+                    # Linux: /proc/meminfo
+                    try:
+                        with open('/proc/meminfo', 'r') as f:
+                            meminfo = {}
+                            for line in f:
+                                parts = line.split(':')
+                                if len(parts) == 2:
+                                    key = parts[0].strip()
+                                    val = parts[1].strip().split()[0]  # value in kB
+                                    meminfo[key] = int(val)
+                        total_gb = meminfo.get('MemTotal', 0) / (1024**2)  # kB -> GB
+                        available_kb = meminfo.get('MemAvailable', 0)
+                        free_gb = available_kb / (1024**2)
+                        used_gb = total_gb - free_gb
+                        pages_free = available_kb // 4  # approximate
+                        pages_active = meminfo.get('Active', 0) // 4
+                        pages_wired = meminfo.get('Unevictable', 0) // 4
+                    except:
+                        total_gb = 0
+                        
+                else:
+                    # Windows/other: try psutil if available, else 0
+                    try:
+                        import psutil
+                        mem = psutil.virtual_memory()
+                        total_gb = mem.total / (1024**3)
+                        used_gb = mem.used / (1024**3)
+                        free_gb = mem.available / (1024**3)
+                    except:
+                        total_gb = 0
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    'total_gb': total_gb,
+                    'used_gb': used_gb,
+                    'free_gb': free_gb,
+                    'pages_free': pages_free,
+                    'pages_active': pages_active,
+                    'pages_wired': pages_wired,
+                    'platform': sys_name
+                }).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path == '/' or self.path == '/index.html':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(PAGE.encode())
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+def main():
+    server = ThreadingHTTPServer(('127.0.0.1', PORT), DashboardHandler)
+    print(f"Inference Cockpit on http://127.0.0.1:{PORT}")
+    print(f"Provider: {PROVIDER.name}  Upstream: {UPSTREAM}")
+    print("Press Ctrl+C to stop")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down")
+        server.shutdown()
+
+if __name__ == '__main__':
+    main()
