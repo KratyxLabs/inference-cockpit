@@ -111,6 +111,21 @@ PAGE = """<!doctype html>
   --yellow-500: 234 179 8;
   --red-500: 239 68 68;
 }
+
+/* Dark theme overrides */
+[data-theme="dark"] {
+  --neutral-50: 23 23 23;
+  --neutral-100: 38 38 38;
+  --neutral-200: 64 64 64;
+  --neutral-300: 82 82 82;
+  --neutral-400: 115 115 115;
+  --neutral-500: 163 163 163;
+  --neutral-600: 212 212 212;
+  --neutral-700: 229 229 229;
+  --neutral-800: 245 245 245;
+  --neutral-900: 250 250 250;
+  --white: 23 23 23;
+}
 * { box-sizing: border-box; margin: 0; padding: 0 }
 body {
   background: rgb(var(--neutral-50));
@@ -133,8 +148,106 @@ h1 {
   margin-bottom: 4px; 
   display: flex; 
   align-items: center; 
-  gap: 10px;
+  gap: 10px; 
   color: rgb(var(--neutral-900));
+}
+
+/* Top navigation bar */
+.top-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgb(var(--white));
+  border-bottom: 1px solid rgb(var(--neutral-200));
+  margin: -24px -24px 24px -24px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  overflow: hidden;
+}
+.top-nav .nav-brand {
+  font-size: 14px;
+  font-weight: 700;
+  color: rgb(var(--neutral-900));
+  padding: 14px 16px 14px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-right: 1px solid rgb(var(--neutral-200));
+  margin-right: 8px;
+}
+.top-nav .nav-brand .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--green-500));
+}
+.top-nav .nav-item {
+  padding: 14px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgb(var(--neutral-600));
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.top-nav .nav-item:hover {
+  color: rgb(var(--neutral-900));
+  background: rgb(var(--neutral-50));
+}
+.top-nav .nav-item.active {
+  color: rgb(var(--neutral-900));
+  border-bottom-color: rgb(var(--neutral-900));
+  font-weight: 600;
+}
+.top-nav .nav-item svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.7;
+}
+.top-nav .nav-spacer {
+  flex: 1;
+}
+.top-nav .nav-status {
+  font-size: 11px;
+  color: rgb(var(--neutral-500));
+  padding: 14px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.theme-toggle {
+  background: none;
+  border: 1px solid rgb(var(--neutral-200));
+  border-radius: 6px;
+  padding: 6px;
+  margin-left: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--neutral-600));
+  transition: all 0.15s;
+}
+.theme-toggle:hover {
+  background: rgb(var(--neutral-100));
+  color: rgb(var(--neutral-900));
+}
+.theme-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+.theme-toggle .icon-sun { display: block; }
+.theme-toggle .icon-moon { display: none; }
+[data-theme="dark"] .theme-toggle .icon-sun { display: none; }
+[data-theme="dark"] .theme-toggle .icon-moon { display: block; }
 }
 h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 .dot.ok { background: rgb(var(--green-500)) } 
@@ -370,7 +483,48 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 </style>
 </head>
 <body class="bg-grain">
+<!-- Top Navigation Bar -->
+<nav class="top-nav">
+  <div class="nav-brand">
+    <span class="dot" id="nav-status-dot"></span>
+    Inference Cockpit
+  </div>
+  <a class="nav-item active" href="#" data-view="dashboard">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+    Dashboard
+  </a>
+  <a class="nav-item" href="#" data-view="logs">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+    Logs
+  </a>
+  <a class="nav-item" href="#" data-view="models">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+    Models
+  </a>
+  <a class="nav-item" href="#" data-view="bench">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+    Bench
+  </a>
+  <a class="nav-item" href="#" data-view="chat">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    Chat
+  </a>
+  <a class="nav-item" href="#" data-view="settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    Settings
+  </a>
+  <div class="nav-spacer"></div>
+  <div class="nav-status" id="nav-status">
+    <span id="nav-uptime">—</span>
+  </div>
+  <button class="theme-toggle" id="theme-toggle" title="Toggle dark mode" aria-label="Toggle dark mode">
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+  </button>
+</nav>
+
 <div class="container">
+<div id="dashboard-content">
 <h1><span class="dot" id="status-dot"></span> Inference Cockpit</h1>
 <div class="sub" id="sub">connecting…</div>
 <div class="last-update" id="last-update"></div>
@@ -535,7 +689,8 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   <div class="card-body" id="engine-versions-card"></div>
 </div>
 
-</div>
+</div><!-- end dashboard-content -->
+</div><!-- end container -->
 
 <script>
 const fmt = (x, d=1) => x == null ? '—' : Number(x).toLocaleString(undefined, {maximumFractionDigits: d});
@@ -554,6 +709,105 @@ const fmtCompact = x => {
 window.usageScope = 'session';
 window.selectedModel = '';
 window.usageModel = '';
+
+// Navigation state
+window.currentView = 'dashboard';
+
+// Handle navigation clicks
+function initNavigation() {
+  const navItems = document.querySelectorAll('.top-nav .nav-item');
+  navItems.forEach(item => {
+    item.addEventListener('click', (e) => {
+      e.preventDefault();
+      const view = item.dataset.view;
+      switchView(view);
+    });
+  });
+}
+
+function switchView(view) {
+  window.currentView = view;
+  
+  // Update active nav item
+  document.querySelectorAll('.top-nav .nav-item').forEach(item => {
+    item.classList.toggle('active', item.dataset.view === view);
+  });
+  
+  // Show/hide main content based on view
+  const container = document.querySelector('.container');
+  const dashboardContent = document.getElementById('dashboard-content');
+  
+  if (view === 'dashboard') {
+    if (dashboardContent) dashboardContent.style.display = 'block';
+    // Hide any other view containers
+    document.querySelectorAll('.view-container').forEach(el => {
+      if (el.id !== 'dashboard-content') el.style.display = 'none';
+    });
+  } else {
+    // Hide dashboard content
+    if (dashboardContent) dashboardContent.style.display = 'none';
+    
+    // Show the selected view (placeholder for now)
+    let viewEl = document.getElementById(view + '-content');
+    if (!viewEl) {
+      // Create placeholder view
+      viewEl = document.createElement('div');
+      viewEl.id = view + '-content';
+      viewEl.className = 'view-container card';
+      viewEl.style.display = 'none';
+      viewEl.innerHTML = `
+        <div class="card-header">
+          <span class="title">${view.charAt(0).toUpperCase() + view.slice(1)}</span>
+        </div>
+        <div class="card-body">
+          <p style="color: rgb(var(--neutral-500)); text-align: center; padding: 40px 0;">
+            ${view.charAt(0).toUpperCase() + view.slice(1)} view coming soon...
+          </p>
+        </div>
+      `;
+      container.appendChild(viewEl);
+    }
+    viewEl.style.display = 'block';
+  }
+}
+
+// Update nav status dot and uptime
+function updateNavStatus(data) {
+  const navDot = document.getElementById('nav-status-dot');
+  const navUptime = document.getElementById('nav-uptime');
+  
+  if (navDot) {
+    navDot.className = 'dot ' + (data.ready ? 'ok' : 'err');
+  }
+  
+  if (navUptime && data.uptime_s) {
+    const hours = Math.floor(data.uptime_s / 3600);
+    const mins = Math.floor((data.uptime_s % 3600) / 60);
+    navUptime.textContent = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  }
+}
+
+// Initialize navigation on load
+document.addEventListener('DOMContentLoaded', initNavigation);
+
+// Theme toggle
+function initThemeToggle() {
+  const toggle = document.getElementById('theme-toggle');
+  if (!toggle) return;
+  
+  // Load saved theme or default to light
+  const savedTheme = localStorage.getItem('theme') || 'light';
+  document.documentElement.setAttribute('data-theme', savedTheme);
+  
+  toggle.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('theme', next);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', initThemeToggle);
 
 function updateScopeButtons() {
   const sessionBtn = document.getElementById('scope-session');
@@ -666,6 +920,9 @@ async function tick() {
     } else {
       dot.className = 'dot err';
     }
+    
+    // Update nav bar status
+    updateNavStatus(d);
     
     // Sub header
     const uptime = d.uptime_s > 3600 ? (d.uptime_s/3600).toFixed(1)+'h' :
