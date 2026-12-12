@@ -997,42 +997,16 @@ function switchView(view) {
           </div>
         `;
       } else if (view === 'chat') {
-        // Create Chat view matching oMLX style
+        // Embed Splash's native chat client
         viewEl.innerHTML = `
-          <div class="card">
+          <div class="card" style="height:calc(100vh - 120px);display:flex;flex-direction:column">
             <div class="card-header">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span class="title">Chat with Inference Cockpit</span>
+              <span class="title">Splash Chat</span>
+              <a href="http://127.0.0.1:8000/" target="_blank" style="margin-left:auto;font-size:12px;color:rgb(59, 130, 246);text-decoration:none" title="Open in new tab">↗ Open in new tab</a>
             </div>
-            <div class="card-body" style="padding:0;display:flex;flex-direction:column;height:600px">
-              <!-- Messages area -->
-              <div id="chat-messages" style="flex:1;overflow-y:auto;padding:20px;background:rgb(var(--neutral-50))">
-                <div style="text-align:center;padding:40px 20px;color:rgb(var(--neutral-500))">
-                  <div style="font-size:18px;font-weight:600;margin-bottom:8px">Chat with your local model</div>
-                  <div style="font-size:14px">All conversations run locally on your device.</div>
-                </div>
-              </div>
-              
-              <!-- Input area -->
-              <div style="border-top:1px solid rgb(var(--neutral-200));padding:16px;background:rgb(var(--white))">
-                <div style="display:flex;gap:8px;align-items:flex-end">
-                  <textarea id="chat-input" placeholder="Type your message..." 
-                    style="flex:1;padding:10px 14px;border:1px solid rgb(var(--neutral-200));border-radius:8px;font-size:14px;font-family:inherit;resize:none;min-height:44px;max-height:120px;background:rgb(var(--white));color:rgb(var(--neutral-900))"
-                    onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChatMessage()}"></textarea>
-                  <button onclick="sendChatMessage()" 
-                    style="padding:10px 20px;background:rgb(59, 130, 246);border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
-                    Send
-                  </button>
-                </div>
-                <div style="margin-top:8px;display:flex;gap:12px;align-items:center;font-size:12px;color:rgb(var(--neutral-500))">
-                  <span>Model: <strong id="chat-model-name">qwen4-splash</strong></span>
-                  <span>•</span>
-                  <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
-                    <input type="checkbox" id="chat-reasoning" checked>
-                    <span>Reasoning</span>
-                  </label>
-                </div>
-              </div>
+            <div class="card-body" style="padding:0;flex:1;display:flex;overflow:hidden">
+              <iframe src="http://127.0.0.1:8000/" style="flex:1;border:none;width:100%;height:100%" title="Splash Chat"></iframe>
             </div>
           </div>
         `;
