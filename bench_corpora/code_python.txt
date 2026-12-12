@@ -1,0 +1,269 @@
+def fibonacci(n):
+    """Return the nth Fibonacci number using iterative approach."""
+    if n <= 1:
+        return n
+    a, b = 0, 1
+    for _ in range(2, n + 1):
+        a, b = b, a + b
+    return b
+
+def binary_search(arr, target):
+    """Search for target in sorted array, return index or -1."""
+    left, right = 0, len(arr) - 1
+    while left <= right:
+        mid = (left + right) // 2
+        if arr[mid] == target:
+            return mid
+        elif arr[mid] < target:
+            left = mid + 1
+        else:
+            right = mid - 1
+    return -1
+
+def merge_sort(arr):
+    """Sort array using merge sort algorithm."""
+    if len(arr) <= 1:
+        return arr
+    mid = len(arr) // 2
+    left = merge_sort(arr[:mid])
+    right = merge_sort(arr[mid:])
+    return merge(left, right)
+
+def merge(left, right):
+    """Merge two sorted arrays into one."""
+    result = []
+    i = j = 0
+    while i < len(left) and j < len(right):
+        if left[i] <= right[j]:
+            result.append(left[i])
+            i += 1
+        else:
+            result.append(right[j])
+            j += 1
+    result.extend(left[i:])
+    result.extend(right[j:])
+    return result
+
+def quick_sort(arr):
+    """Sort array using quick sort algorithm."""
+    if len(arr) <= 1:
+        return arr
+    pivot = arr[len(arr) // 2]
+    left = [x for x in arr if x < pivot]
+    middle = [x for x in arr if x == pivot]
+    right = [x for x in arr if x > pivot]
+    return quick_sort(left) + middle + quick_sort(right)
+
+def bfs(graph, start):
+    """Breadth-first search traversal of graph."""
+    visited = set()
+    queue = [start]
+    while queue:
+        vertex = queue.pop(0)
+        if vertex not in visited:
+            visited.add(vertex)
+            queue.extend(graph[vertex] - visited)
+    return visited
+
+def dfs(graph, start, visited=None):
+    """Depth-first search traversal of graph."""
+    if visited is None:
+        visited = set()
+    visited.add(start)
+    for neighbor in graph[start]:
+        if neighbor not in visited:
+            dfs(graph, neighbor, visited)
+    return visited
+
+def dijkstra(graph, start):
+    """Find shortest paths using Dijkstra's algorithm."""
+    import heapq
+    distances = {node: float('inf') for node in graph}
+    distances[start] = 0
+    pq = [(0, start)]
+    while pq:
+        dist, node = heapq.heappop(pq)
+        if dist > distances[node]:
+            continue
+        for neighbor, weight in graph[node].items():
+            distance = dist + weight
+            if distance < distances[neighbor]:
+                distances[neighbor] = distance
+                heapq.heappush(pq, (distance, neighbor))
+    return distances
+
+class TreeNode:
+    """Binary tree node for tree operations."""
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+
+def inorder_traversal(root):
+    """In-order traversal of binary tree."""
+    result = []
+    def _traverse(node):
+        if node:
+            _traverse(node.left)
+            result.append(node.val)
+            _traverse(node.right)
+    _traverse(root)
+    return result
+
+def level_order_traversal(root):
+    """Level-order (BFS) traversal of binary tree."""
+    if not root:
+        return []
+    result = []
+    queue = [root]
+    while queue:
+        node = queue.pop(0)
+        result.append(node.val)
+        if node.left:
+            queue.append(node.left)
+        if node.right:
+            queue.append(node.right)
+    return result
+
+def is_balanced(root):
+    """Check if binary tree is height-balanced."""
+    def _check(node):
+        if not node:
+            return 0
+        left = _check(node.left)
+        if left == -1:
+            return -1
+        right = _check(node.right)
+        if right == -1:
+            return -1
+        if abs(left - right) > 1:
+            return -1
+        return max(left, right) + 1
+    return _check(root) != -1
+
+def reverse_linked_list(head):
+    """Reverse a singly linked list iteratively."""
+    prev = None
+    current = head
+    while current:
+        next_node = current.next
+        current.next = prev
+        prev = current
+        current = next_node
+    return prev
+
+def two_sum(nums, target):
+    """Find two numbers that add up to target."""
+    seen = {}
+    for i, num in enumerate(nums):
+        complement = target - num
+        if complement in seen:
+            return [seen[complement], i]
+        seen[num] = i
+    return []
+
+def valid_parentheses(s):
+    """Check if parentheses string is valid."""
+    stack = []
+    mapping = {')': '(', ']': '[', '}': '{'}
+    for char in s:
+        if char in mapping:
+            top = stack.pop() if stack else '#'
+            if top != mapping[char]:
+                return False
+        else:
+            stack.append(char)
+    return not stack
+
+def lru_cache_wrapper(func):
+    """LRU cache decorator with fixed capacity."""
+    from collections import OrderedDict
+    cache = OrderedDict()
+    def wrapper(*args, maxsize=128):
+        if args in cache:
+            cache.move_to_end(args)
+            return cache[args]
+        result = func(*args)
+        cache[args] = result
+        if len(cache) > maxsize:
+            cache.popitem(last=False)
+        return result
+    return wrapper
+
+def matrix_multiply(a, b):
+    """Multiply two matrices."""
+    rows_a, cols_a = len(a), len(a[0])
+    cols_b = len(b[0])
+    result = [[0] * cols_b for _ in range(rows_a)]
+    for i in range(rows_a):
+        for j in range(cols_b):
+            for k in range(cols_a):
+                result[i][j] += a[i][k] * b[k][j]
+    return result
+
+def longest_common_subsequence(text1, text2):
+    """Find longest common subsequence of two strings."""
+    m, n = len(text1), len(text2)
+    dp = [[0] * (n + 1) for _ in range(m + 1)]
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            if text1[i - 1] == text2[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+    return dp[m][n]
+
+def knapsack(weights, values, capacity):
+    """0/1 knapsack problem solver."""
+    n = len(weights)
+    dp = [[0] * (capacity + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for w in range(capacity + 1):
+            if weights[i - 1] <= w:
+                dp[i][w] = max(
+                    dp[i - 1][w],
+                    dp[i - 1][w - weights[i - 1]] + values[i - 1]
+                )
+            else:
+                dp[i][w] = dp[i - 1][w]
+    return dp[n][capacity]
+
+def n_queens(n):
+    """Solve the N-queens problem."""
+    solutions = []
+    def is_safe(board, row, col):
+        for i in range(row):
+            if board[i] == col or \
+               board[i] - i == col - row or \
+               board[i] + i == col + row:
+                return False
+        return True
+    def solve(board, row):
+        if row == n:
+            solutions.append(board[:])
+            return
+        for col in range(n):
+            if is_safe(board, row, col):
+                board[row] = col
+                solve(board, row + 1)
+                board[row] = -1
+    solve([-1] * n, 0)
+    return solutions
+
+def trie_insert(root, word):
+    """Insert word into trie data structure."""
+    node = root
+    for char in word:
+        if char not in node.children:
+            node.children[char] = TrieNode()
+        node = node.children[char]
+    node.is_end = True
+
+def trie_search(root, word):
+    """Search for word in trie."""
+    node = root
+    for char in word:
+        if char not in node.children:
+            return False
+        node = node.children[char]
+    return node.is_end

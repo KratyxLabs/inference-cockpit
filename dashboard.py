@@ -15,6 +15,10 @@ from usage_history import get_usage_history
 from request_tracker import get_tracker
 from lane_tracker import get_lane_tracker
 from providers import get_provider
+from bench_engine import (
+    start_benchmark, get_run, get_active_run, VALID_PROMPT_LENGTHS, 
+    VALID_BATCH_SIZES, BENCHMARK_CONTEXT_PROFILES
+)
 
 PORT = int(os.environ.get('DASHBOARD_PORT', os.environ.get('SPLASH_DASHBOARD_PORT', '8590')))
 
@@ -953,47 +957,128 @@ function switchView(view) {
         `;
         // Note: initialization deferred until after appendChild in the common path below
       } else if (view === 'bench') {
-        // Bench view — quick throughput test
+        // Bench view — comprehensive oMLX-style benchmark
         viewEl.innerHTML = `
           <div style="display:flex;flex-direction:column;gap:16px">
             <div class="card">
               <div class="card-header">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span class="title">Benchmark</span>
+                <span class="title">Benchmark Configuration</span>
               </div>
               <div class="card-body">
-                <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px">
-                  <div style="flex:1;min-width:200px">
-                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Prompt</label>
-                    <textarea id="bench-prompt" style="width:100%;padding:10px;border:1px solid rgb(var(--neutral-200));border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:80px;background:rgb(var(--white));color:rgb(var(--neutral-900))" placeholder="Enter a test prompt...">Explain the theory of relativity in one paragraph.</textarea>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px;margin-bottom:16px">
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Prompt Lengths</label>
+                    <div id="bench-prompt-lengths" style="display:flex;flex-wrap:wrap;gap:8px"></div>
                   </div>
                   <div>
-                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Max Tokens</label>
-                    <select id="bench-max-tokens" class="dash-select">
-                      <option value="128">128</option>
-                      <option value="256" selected>256</option>
+                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Generation Length</label>
+                    <select id="bench-gen-length" class="dash-select" style="width:100%">
+                      <option value="64">64</option>
+                      <option value="128" selected>128</option>
+                      <option value="256">256</option>
                       <option value="512">512</option>
-                      <option value="1024">1024</option>
                     </select>
                   </div>
-                  <button id="bench-run-btn" onclick="runBench()" style="padding:10px 20px;background:rgb(59, 130, 246);border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
-                    Run Benchmark
-                  </button>
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Context Profile</label>
+                    <select id="bench-context" class="dash-select" style="width:100%">
+                      <option value="code_python">Code (Python)</option>
+                      <option value="novel_en">Novel (English)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Warmup Mode</label>
+                    <select id="bench-warmup" class="dash-select" style="width:100%">
+                      <option value="quick">Quick (32 tokens)</option>
+                      <option value="ane_2048">Full (2049 tokens)</option>
+                    </select>
+                  </div>
                 </div>
-                <div id="bench-status" style="font-size:12px;color:rgb(var(--neutral-500));margin-bottom:12px"></div>
+                <div style="margin-bottom:16px">
+                  <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Batch Sizes (optional)</label>
+                  <div id="bench-batch-sizes" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+                </div>
+                <button id="bench-run-btn" onclick="startBench()" style="padding:10px 20px;background:rgb(59, 130, 246);border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
+                  Run Benchmark
+                </button>
               </div>
             </div>
-            <div class="card" id="bench-results-card" style="display:none">
+            
+            <div class="card" id="bench-progress-card" style="display:none">
               <div class="card-header">
-                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                <span class="title">Results</span>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span class="title">Progress</span>
               </div>
               <div class="card-body">
-                <div id="bench-results"></div>
+                <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+                  <div style="flex:1;height:8px;background:rgb(var(--neutral-200));border-radius:4px;overflow:hidden">
+                    <div id="bench-progress-bar" style="height:100%;background:rgb(59, 130, 246);width:0%;transition:width 0.3s"></div>
+                  </div>
+                  <span id="bench-progress-text" style="font-size:12px;color:rgb(var(--neutral-600));font-weight:600">0%</span>
+                </div>
+                <div id="bench-current-test" style="font-size:13px;color:rgb(var(--neutral-700))"></div>
+              </div>
+            </div>
+            
+            <div class="card" id="bench-single-results-card" style="display:none">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span class="title">Single Request Results</span>
+              </div>
+              <div class="card-body" style="overflow-x:auto">
+                <table style="width:100%;border-collapse:collapse;font-size:13px">
+                  <thead>
+                    <tr style="border-bottom:2px solid rgb(var(--neutral-200));text-align:left">
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">PP Length</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TG Length</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TTFT (ms)</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TPOT (ms)</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Gen tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">PP tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">E2E (s)</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Total tok/s</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bench-single-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            
+            <div class="card" id="bench-batch-results-card" style="display:none">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span class="title">Batch Results</span>
+              </div>
+              <div class="card-body" style="overflow-x:auto">
+                <table style="width:100%;border-collapse:collapse;font-size:13px">
+                  <thead>
+                    <tr style="border-bottom:2px solid rgb(var(--neutral-200));text-align:left">
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Batch Size</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">PP tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TG tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Avg TTFT (ms)</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">E2E (s)</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Total tok/s</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bench-batch-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            
+            <div class="card" id="bench-summary-card" style="display:none">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span class="title">Summary</span>
+              </div>
+              <div class="card-body">
+                <div id="bench-summary"></div>
               </div>
             </div>
           </div>
         `;
+        initBenchView();
       } else if (view === 'settings') {
         // Settings view — preferences + system info
         viewEl.innerHTML = `
@@ -1576,112 +1661,292 @@ function updateChatMessage(id, content) {
   }
 }
 
-// Bench view functions
-async function runBench() {
-  const promptEl = document.getElementById('bench-prompt');
-  const maxTokensEl = document.getElementById('bench-max-tokens');
-  const statusEl = document.getElementById('bench-status');
-  const resultsCard = document.getElementById('bench-results-card');
-  const resultsEl = document.getElementById('bench-results');
+// Bench view functions — comprehensive oMLX-style benchmark
+let benchPollInterval = null;
+let benchSelectedLengths = new Set([1024, 4096, 8192]);
+let benchSelectedBatchSizes = new Set();
+
+async function initBenchView() {
+  // Load config options from server
+  try {
+    const resp = await fetch('/api/bench/config');
+    const config = await resp.json();
+    
+    // Render prompt length checkboxes
+    const lengthsContainer = document.getElementById('bench-prompt-lengths');
+    if (lengthsContainer) {
+      lengthsContainer.innerHTML = config.prompt_lengths.map(len => `
+        <label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;background:${benchSelectedLengths.has(len) ? 'rgb(59, 130, 246)' : 'rgb(var(--white))'};color:${benchSelectedLengths.has(len) ? 'white' : 'rgb(var(--neutral-700))'}">
+          <input type="checkbox" value="${len}" ${benchSelectedLengths.has(len) ? 'checked' : ''} 
+                 onchange="toggleBenchLength(${len}, this.checked)" style="display:none">
+          ${len.toLocaleString()}
+        </label>
+      `).join('');
+    }
+    
+    // Render batch size checkboxes
+    const batchContainer = document.getElementById('bench-batch-sizes');
+    if (batchContainer) {
+      batchContainer.innerHTML = config.batch_sizes.map(bs => `
+        <label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;background:${benchSelectedBatchSizes.has(bs) ? 'rgb(59, 130, 246)' : 'rgb(var(--white))'};color:${benchSelectedBatchSizes.has(bs) ? 'white' : 'rgb(var(--neutral-700))'}">
+          <input type="checkbox" value="${bs}" ${benchSelectedBatchSizes.has(bs) ? 'checked' : ''} 
+                 onchange="toggleBenchBatchSize(${bs}, this.checked)" style="display:none">
+          ${bs}
+        </label>
+      `).join('');
+    }
+    
+    // Set context profile options
+    const contextSelect = document.getElementById('bench-context');
+    if (contextSelect) {
+      contextSelect.innerHTML = config.context_profiles.map(p => 
+        `<option value="${p.id}">${p.label}</option>`
+      ).join('');
+    }
+  } catch (e) {
+    console.error('Failed to load bench config:', e);
+  }
+}
+
+function toggleBenchLength(len, checked) {
+  if (checked) {
+    benchSelectedLengths.add(len);
+  } else {
+    benchSelectedLengths.delete(len);
+  }
+  initBenchView(); // Re-render to update visual state
+}
+
+function toggleBenchBatchSize(bs, checked) {
+  if (checked) {
+    benchSelectedBatchSizes.add(bs);
+  } else {
+    benchSelectedBatchSizes.delete(bs);
+  }
+  initBenchView(); // Re-render to update visual state
+}
+
+async function startBench() {
   const runBtn = document.getElementById('bench-run-btn');
+  const progressCard = document.getElementById('bench-progress-card');
+  const singleResultsCard = document.getElementById('bench-single-results-card');
+  const batchResultsCard = document.getElementById('bench-batch-results-card');
+  const summaryCard = document.getElementById('bench-summary-card');
   
-  if (!promptEl || !maxTokensEl || !statusEl) return;
-  
-  const prompt = promptEl.value.trim();
-  if (!prompt) {
-    statusEl.textContent = 'Please enter a prompt';
-    statusEl.style.color = 'rgb(239, 68, 68)';
+  if (benchSelectedLengths.size === 0) {
+    alert('Please select at least one prompt length');
     return;
   }
   
-  const maxTokens = parseInt(maxTokensEl.value);
+  const config = {
+    prompt_lengths: Array.from(benchSelectedLengths).sort((a, b) => a - b),
+    generation_length: parseInt(document.getElementById('bench-gen-length').value),
+    batch_sizes: Array.from(benchSelectedBatchSizes).sort((a, b) => a - b),
+    context_profile: document.getElementById('bench-context').value,
+    warmup_mode: document.getElementById('bench-warmup').value,
+  };
   
-  // Disable button and show status
+  // Hide previous results
+  singleResultsCard.style.display = 'none';
+  batchResultsCard.style.display = 'none';
+  summaryCard.style.display = 'none';
+  progressCard.style.display = 'block';
+  
   runBtn.disabled = true;
   runBtn.textContent = 'Running…';
-  statusEl.textContent = 'Starting benchmark…';
-  statusEl.style.color = 'rgb(var(--neutral-500))';
-  resultsCard.style.display = 'none';
-  
-  const startTime = performance.now();
   
   try {
-    const resp = await fetch('/api/chat', {
+    const resp = await fetch('/api/bench/run', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        messages: [{role: 'user', content: prompt}],
-        max_tokens: maxTokens,
-        stream: false
-      })
+      body: JSON.stringify(config)
     });
     
-    const endTime = performance.now();
     const data = await resp.json();
-    
     if (data.error) {
-      statusEl.textContent = `Error: ${data.error.message || JSON.stringify(data.error)}`;
-      statusEl.style.color = 'rgb(239, 68, 68)';
-      runBtn.disabled = false;
-      runBtn.textContent = 'Run Benchmark';
-      return;
+      throw new Error(data.error);
     }
     
-    const totalTime = endTime - startTime;
-    const usage = data.usage || {};
-    const promptTokens = usage.prompt_tokens || 0;
-    const completionTokens = usage.completion_tokens || 0;
-    const totalTokens = usage.total_tokens || (promptTokens + completionTokens);
-    
-    // Calculate speeds
-    const prefillSpeed = promptTokens > 0 ? (promptTokens / (totalTime / 1000)) : 0;
-    const genSpeed = completionTokens > 0 ? (completionTokens / (totalTime / 1000)) : 0;
-    
-    // Show results
-    resultsCard.style.display = 'block';
-    resultsEl.innerHTML = `
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">
-        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Total Time</div>
-          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${(totalTime / 1000).toFixed(2)}s</div>
-        </div>
-        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Prompt Tokens</div>
-          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${promptTokens.toLocaleString()}</div>
-        </div>
-        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Completion Tokens</div>
-          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${completionTokens.toLocaleString()}</div>
-        </div>
-        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Total Tokens</div>
-          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${totalTokens.toLocaleString()}</div>
-        </div>
-        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Prefill Speed</div>
-          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${prefillSpeed.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
-        </div>
-        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Generation Speed</div>
-          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${genSpeed.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
-        </div>
-      </div>
-      <div style="margin-top:16px;padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
-        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Response</div>
-        <div style="font-size:13px;color:rgb(var(--neutral-700));line-height:1.6;white-space:pre-wrap;word-break:break-word">${escapeHtml(data.choices?.[0]?.message?.content || 'No response')}</div>
-      </div>
-    `;
-    
-    statusEl.textContent = 'Benchmark complete';
-    statusEl.style.color = 'rgb(34, 197, 94)';
+    // Start polling for status
+    pollBenchStatus(data.bench_id);
     
   } catch (e) {
-    statusEl.textContent = `Failed: ${e.message}`;
-    statusEl.style.color = 'rgb(239, 68, 68)';
-  } finally {
+    alert('Failed to start benchmark: ' + e.message);
+    runBtn.disabled = false;
+    runBtn.textContent = 'Run Benchmark';
+    progressCard.style.display = 'none';
+  }
+}
+
+function pollBenchStatus(benchId) {
+  if (benchPollInterval) {
+    clearInterval(benchPollInterval);
+  }
+  
+  benchPollInterval = setInterval(async () => {
+    try {
+      const resp = await fetch('/api/bench/status?id=' + benchId);
+      const status = await resp.json();
+      
+      if (status.error) {
+        clearInterval(benchPollInterval);
+        benchPollInterval = null;
+        alert('Benchmark error: ' + status.error);
+        resetBenchUI();
+        return;
+      }
+      
+      // Update progress
+      const progressBar = document.getElementById('bench-progress-bar');
+      const progressText = document.getElementById('bench-progress-text');
+      const currentTest = document.getElementById('bench-current-test');
+      
+      const pct = status.total_tests > 0 ? Math.round((status.progress / status.total_tests) * 100) : 0;
+      if (progressBar) progressBar.style.width = pct + '%';
+      if (progressText) progressText.textContent = pct + '%';
+      if (currentTest) currentTest.textContent = status.current_test || '';
+      
+      // Update results if available
+      if (status.results && status.results.length > 0) {
+        renderSingleResults(status.results);
+      }
+      
+      if (status.batch_results && status.batch_results.length > 0) {
+        renderBatchResults(status.batch_results);
+      }
+      
+      // Check if done
+      if (status.status === 'completed') {
+        clearInterval(benchPollInterval);
+        benchPollInterval = null;
+        renderSummary(status.results, status.batch_results);
+        resetBenchUI();
+      } else if (status.status === 'error') {
+        clearInterval(benchPollInterval);
+        benchPollInterval = null;
+        alert('Benchmark failed: ' + status.error_message);
+        resetBenchUI();
+      }
+      
+    } catch (e) {
+      console.error('Failed to poll bench status:', e);
+    }
+  }, 1000);
+}
+
+function resetBenchUI() {
+  const runBtn = document.getElementById('bench-run-btn');
+  if (runBtn) {
     runBtn.disabled = false;
     runBtn.textContent = 'Run Benchmark';
   }
+}
+
+function renderSingleResults(results) {
+  const card = document.getElementById('bench-single-results-card');
+  const tbody = document.getElementById('bench-single-tbody');
+  
+  if (!card || !tbody) return;
+  
+  card.style.display = 'block';
+  
+  tbody.innerHTML = results.map(r => {
+    if (r.error) {
+      return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
+        <td style="padding:8px 12px">PP${r.prompt_length}</td>
+        <td colspan="7" style="padding:8px 12px;color:rgb(239, 68, 68)">Error: ${escapeHtml(r.error)}</td>
+      </tr>`;
+    }
+    
+    return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
+      <td style="padding:8px 12px;font-weight:600">PP${r.prompt_length.toLocaleString()}</td>
+      <td style="padding:8px 12px">${r.generation_length}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.ttft_ms ? r.ttft_ms.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.tpot_ms ? r.tpot_ms.toFixed(2) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(34, 197, 94)">${r.gen_tps ? r.gen_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(59, 130, 246)">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.e2e_latency_s ? r.e2e_latency_s.toFixed(3) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.total_throughput ? r.total_throughput.toFixed(1) : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderBatchResults(results) {
+  const card = document.getElementById('bench-batch-results-card');
+  const tbody = document.getElementById('bench-batch-tbody');
+  
+  if (!card || !tbody) return;
+  
+  card.style.display = 'block';
+  
+  tbody.innerHTML = results.map(r => {
+    if (r.error) {
+      return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
+        <td style="padding:8px 12px">Batch ${r.batch_size}</td>
+        <td colspan="5" style="padding:8px 12px;color:rgb(239, 68, 68)">Error: ${escapeHtml(r.error)}</td>
+      </tr>`;
+    }
+    
+    return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
+      <td style="padding:8px 12px;font-weight:600">${r.batch_size}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(59, 130, 246)">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(34, 197, 94)">${r.tg_tps ? r.tg_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.avg_ttft_ms ? r.avg_ttft_ms.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.e2e_latency_s ? r.e2e_latency_s.toFixed(3) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.total_throughput ? r.total_throughput.toFixed(1) : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderSummary(singleResults, batchResults) {
+  const card = document.getElementById('bench-summary-card');
+  const summaryEl = document.getElementById('bench-summary');
+  
+  if (!card || !summaryEl) return;
+  
+  card.style.display = 'block';
+  
+  let html = '<div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">';
+  
+  // Best/worst gen throughput
+  const validResults = singleResults.filter(r => !r.error && r.gen_tps);
+  if (validResults.length > 0) {
+    const best = Math.max(...validResults.map(r => r.gen_tps));
+    const worst = Math.min(...validResults.map(r => r.gen_tps));
+    const avg = validResults.reduce((sum, r) => sum + r.gen_tps, 0) / validResults.length;
+    
+    html += `
+      <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Best Gen Throughput</div>
+        <div style="font-size:24px;font-weight:600;color:rgb(34, 197, 94)">${best.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
+      </div>
+      <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Average Gen Throughput</div>
+        <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${avg.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
+      </div>
+      <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Worst Gen Throughput</div>
+        <div style="font-size:24px;font-weight:600;color:rgb(239, 68, 68)">${worst.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
+      </div>
+    `;
+  }
+  
+  // Batch throughput summary
+  const validBatchResults = batchResults.filter(r => !r.error && r.tg_tps);
+  if (validBatchResults.length > 0) {
+    const bestBatch = Math.max(...validBatchResults.map(r => r.tg_tps));
+    const bestBatchSize = validBatchResults.find(r => r.tg_tps === bestBatch)?.batch_size;
+    
+    html += `
+      <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px;grid-column:1 / -1">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Best Batch Throughput</div>
+        <div style="font-size:24px;font-weight:600;color:rgb(34, 197, 94)">${bestBatch.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s at batch size ${bestBatchSize}</span></div>
+      </div>
+    `;
+  }
+  
+  html += '</div>';
+  summaryEl.innerHTML = html;
 }
 
 // Settings view functions
@@ -2691,6 +2956,39 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
             self.wfile.write(json.dumps({'status': 'ok'}).encode())
+        elif self.path == '/api/bench/run':
+            # Start a benchmark run
+            try:
+                content_length = int(self.headers.get('Content-Length', 0))
+                post_data = self.rfile.read(content_length)
+                config = json.loads(post_data)
+                
+                # Validate prompt lengths
+                prompt_lengths = config.get('prompt_lengths', [])
+                for pl in prompt_lengths:
+                    if pl not in VALID_PROMPT_LENGTHS:
+                        raise ValueError(f"Invalid prompt length {pl}")
+                
+                # Validate batch sizes
+                batch_sizes = config.get('batch_sizes', [])
+                for bs in batch_sizes:
+                    if bs not in VALID_BATCH_SIZES:
+                        raise ValueError(f"Invalid batch size {bs}")
+                
+                # Get the actual model name from the provider
+                data = PROVIDER.collect()
+                model_name = data.get('model', 'default')
+                bench_id = start_benchmark(config, UPSTREAM, model=model_name)
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'bench_id': bench_id}).encode())
+            except Exception as e:
+                self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
         elif self.path == '/api/chat':
             # Proxy chat requests to Splash server
             try:
@@ -2940,6 +3238,53 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
                 self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path.startswith('/api/bench/status'):
+            # Get benchmark run status
+            from urllib.parse import urlparse, parse_qs
+            parsed = urlparse(self.path)
+            params = parse_qs(parsed.query)
+            bench_id = params.get('id', [''])[0]
+            
+            run = get_run(bench_id) if bench_id else get_active_run()
+            if not run:
+                self.send_response(404)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': 'Benchmark not found'}).encode())
+            else:
+                status_data = {
+                    'bench_id': run.bench_id,
+                    'status': run.status,
+                    'progress': run.progress,
+                    'total_tests': run.total_tests,
+                    'current_test': run.current_test,
+                    'results': run.results,
+                    'batch_results': run.batch_results,
+                    'error_message': run.error_message,
+                    'config': run.config,
+                }
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps(status_data).encode())
+        elif self.path == '/api/bench/config':
+            # Return benchmark configuration options
+            config_options = {
+                'prompt_lengths': VALID_PROMPT_LENGTHS,
+                'batch_sizes': VALID_BATCH_SIZES,
+                'context_profiles': [
+                    {'id': p.value, 'label': spec.label}
+                    for p, spec in BENCHMARK_CONTEXT_PROFILES.items()
+                ],
+                'warmup_modes': [
+                    {'id': 'quick', 'label': 'Quick (32 tokens)'},
+                    {'id': 'ane_2048', 'label': 'Full (2049 tokens)'},
+                ],
+            }
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps(config_options).encode())
         elif self.path == '/api/models':
             # Raw model status from provider
             try:
