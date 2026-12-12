@@ -490,6 +490,123 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+
+/* ============================================
+   UI THEME: oMLX Mod
+   Inspired by oMLX dashboard aesthetic
+   ============================================ */
+
+body.ui-omlx-mod {
+  --surface-0: 10 10 11;
+  --surface-1: 18 18 19;
+  --surface-2: 24 24 26;
+  --surface-3: 32 32 35;
+  --border-subtle: 40 40 44;
+  --border-strong: 56 56 60;
+  
+  --text-primary: 240 240 242;
+  --text-secondary: 160 160 168;
+  --text-tertiary: 110 110 118;
+  
+  --accent-blue: 59 130 246;
+  --accent-green: 52 199 123;
+  --accent-yellow: 255 199 0;
+  --accent-red: 255 99 99;
+  --accent-purple: 175 82 222;
+}
+
+body.ui-omlx-mod .top-nav {
+  background: rgba(var(--surface-1), 0.85);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid rgb(var(--border-subtle));
+}
+
+body.ui-omlx-mod .card {
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+}
+
+body.ui-omlx-mod .card-header {
+  background: rgb(var(--surface-3));
+  border-bottom: 1px solid rgb(var(--border-subtle));
+}
+
+body.ui-omlx-mod .stat-tile {
+  background: linear-gradient(135deg, rgb(var(--surface-2)) 0%, rgb(var(--surface-3)) 100%);
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+  transition: all 0.2s ease;
+}
+
+body.ui-omlx-mod .stat-tile:hover {
+  border-color: rgb(var(--border-strong));
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+body.ui-omlx-mod .dash-select {
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  color: rgb(var(--text-primary));
+}
+
+body.ui-omlx-mod .dash-select:hover {
+  border-color: rgb(var(--border-strong));
+}
+
+body.ui-omlx-mod button {
+  transition: all 0.15s ease;
+}
+
+body.ui-omlx-mod button:hover {
+  transform: translateY(-1px);
+}
+
+/* ============================================
+   UI THEME: Command Center
+   Sticky header with quick stats
+   ============================================ */
+
+body.ui-command-center .top-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(var(--surface-1), 0.9);
+  backdrop-filter: blur(20px);
+}
+
+/* ============================================
+   UI THEME: Sidebar
+   Fixed left navigation
+   ============================================ */
+
+body.ui-sidebar .top-nav {
+  flex-direction: column;
+  width: 240px;
+  height: 100vh;
+  position: fixed;
+  left: 0;
+  top: 0;
+}
+
+body.ui-sidebar .container {
+  margin-left: 240px;
+}
+
+/* ============================================
+   UI THEME: Dense Data
+   Grafana-style grid layout
+   ============================================ */
+
+body.ui-dense .container {
+  max-width: 1600px;
+}
+
+body.ui-dense .stat-grid {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
 </style>
 </head>
 <body class="bg-grain">
@@ -532,7 +649,7 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
     <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
   </button>
   <select id="ui-theme-select" class="dash-select" title="Select UI layout" style="margin-left:8px">
-    <option value="classic">Classic</option>
+    <option value="omlx-mod">oMLX Mod</option>
     <option value="command-center">Command Center</option>
     <option value="sidebar">Sidebar</option>
     <option value="dense">Dense Data</option>
@@ -2178,8 +2295,8 @@ function initUIThemeSelector() {
   const selector = document.getElementById('ui-theme-select');
   if (!selector) return;
   
-  // Load saved UI theme or default to classic
-  const savedUITheme = localStorage.getItem('uiTheme') || 'classic';
+  // Load saved UI theme or default to omlx-mod
+  const savedUITheme = localStorage.getItem('uiTheme') || 'omlx-mod';
   selector.value = savedUITheme;
   applyUITheme(savedUITheme);
   
@@ -2192,13 +2309,10 @@ function initUIThemeSelector() {
 
 function applyUITheme(theme) {
   // Remove all existing theme classes
-  document.body.classList.remove('ui-classic', 'ui-command-center', 'ui-sidebar', 'ui-dense');
+  document.body.classList.remove('ui-omlx-mod', 'ui-command-center', 'ui-sidebar', 'ui-dense');
   
   // Add the selected theme class
   document.body.classList.add('ui-' + theme);
-  
-  // For now, just log the change - actual theme implementations would go here
-  console.log('UI theme changed to:', theme);
 }
 
 document.addEventListener('DOMContentLoaded', initUIThemeSelector);
