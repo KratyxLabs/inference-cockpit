@@ -492,6 +492,15 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 }
 
 /* ============================================
+   UI THEME: Original
+   Current default design - no overrides
+   ============================================ */
+
+body.ui-original {
+  /* Uses existing styles as-is */
+}
+
+/* ============================================
    UI THEME: oMLX Mod
    Inspired by oMLX dashboard aesthetic
    ============================================ */
@@ -578,8 +587,13 @@ body.ui-command-center .top-nav {
 
 /* ============================================
    UI THEME: Sidebar
-   Fixed left navigation
+   Fixed left navigation with app-shell layout
    ============================================ */
+
+body.ui-sidebar {
+  display: flex;
+  min-height: 100vh;
+}
 
 body.ui-sidebar .top-nav {
   flex-direction: column;
@@ -588,24 +602,72 @@ body.ui-sidebar .top-nav {
   position: fixed;
   left: 0;
   top: 0;
+  border-right: 1px solid rgb(var(--neutral-200));
+  border-bottom: none;
+  padding: 20px 0;
+}
+
+body.ui-sidebar .top-nav .nav-brand {
+  padding: 0 20px 20px 20px;
+  border-bottom: 1px solid rgb(var(--neutral-200));
+  margin-bottom: 12px;
+}
+
+body.ui-sidebar .top-nav .nav-item {
+  margin: 0 12px 4px 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-bottom: none;
+}
+
+body.ui-sidebar .top-nav .nav-item.active {
+  background: rgb(59, 130, 246);
+  color: white;
+  border-bottom: none;
+}
+
+body.ui-sidebar .top-nav .nav-spacer {
+  display: none;
+}
+
+body.ui-sidebar .top-nav .nav-status,
+body.ui-sidebar .top-nav .theme-toggle,
+body.ui-sidebar .top-nav #ui-theme-select {
+  margin: 12px;
+  margin-top: auto;
 }
 
 body.ui-sidebar .container {
   margin-left: 240px;
+  flex: 1;
 }
 
 /* ============================================
    UI THEME: Dense Data
-   Grafana-style grid layout
+   Grafana-style grid layout with tighter spacing
    ============================================ */
 
 body.ui-dense .container {
   max-width: 1600px;
+  padding: 16px 20px;
 }
 
 body.ui-dense .stat-grid {
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
+  margin-bottom: 16px;
+}
+
+body.ui-dense .card {
+  margin-bottom: 12px;
+}
+
+body.ui-dense .card-header {
+  padding: 12px 16px;
+}
+
+body.ui-dense .card-body {
+  padding: 16px;
 }
 </style>
 </head>
@@ -649,6 +711,7 @@ body.ui-dense .stat-grid {
     <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
   </button>
   <select id="ui-theme-select" class="dash-select" title="Select UI layout" style="margin-left:8px">
+    <option value="original">Original</option>
     <option value="omlx-mod">oMLX Mod</option>
     <option value="command-center">Command Center</option>
     <option value="sidebar">Sidebar</option>
@@ -2295,8 +2358,8 @@ function initUIThemeSelector() {
   const selector = document.getElementById('ui-theme-select');
   if (!selector) return;
   
-  // Load saved UI theme or default to omlx-mod
-  const savedUITheme = localStorage.getItem('uiTheme') || 'omlx-mod';
+  // Load saved UI theme or default to original
+  const savedUITheme = localStorage.getItem('uiTheme') || 'original';
   selector.value = savedUITheme;
   applyUITheme(savedUITheme);
   
@@ -2309,7 +2372,7 @@ function initUIThemeSelector() {
 
 function applyUITheme(theme) {
   // Remove all existing theme classes
-  document.body.classList.remove('ui-omlx-mod', 'ui-command-center', 'ui-sidebar', 'ui-dense');
+  document.body.classList.remove('ui-original', 'ui-omlx-mod', 'ui-command-center', 'ui-sidebar', 'ui-dense');
   
   // Add the selected theme class
   document.body.classList.add('ui-' + theme);
