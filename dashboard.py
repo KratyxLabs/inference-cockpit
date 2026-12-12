@@ -912,6 +912,48 @@ function switchView(view) {
           </div>
         `;
         loadModelsView();
+      } else if (view === 'bench') {
+        // Bench view — quick throughput test
+        viewEl.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span class="title">Benchmark</span>
+              </div>
+              <div class="card-body">
+                <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px">
+                  <div style="flex:1;min-width:200px">
+                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Prompt</label>
+                    <textarea id="bench-prompt" style="width:100%;padding:10px;border:1px solid rgb(var(--neutral-200));border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:80px;background:rgb(var(--white));color:rgb(var(--neutral-900))" placeholder="Enter a test prompt...">Explain the theory of relativity in one paragraph.</textarea>
+                  </div>
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Max Tokens</label>
+                    <select id="bench-max-tokens" class="dash-select">
+                      <option value="128">128</option>
+                      <option value="256" selected>256</option>
+                      <option value="512">512</option>
+                      <option value="1024">1024</option>
+                    </select>
+                  </div>
+                  <button id="bench-run-btn" onclick="runBench()" style="padding:10px 20px;background:rgb(59, 130, 246);border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
+                    Run Benchmark
+                  </button>
+                </div>
+                <div id="bench-status" style="font-size:12px;color:rgb(var(--neutral-500));margin-bottom:12px"></div>
+              </div>
+            </div>
+            <div class="card" id="bench-results-card" style="display:none">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span class="title">Results</span>
+              </div>
+              <div class="card-body">
+                <div id="bench-results"></div>
+              </div>
+            </div>
+          </div>
+        `;
       } else {
         // Generic placeholder for other views
         viewEl.className = 'view-container card';
@@ -1430,6 +1472,114 @@ function updateChatMessage(id, content) {
   const container = document.getElementById('chat-messages');
   if (container) {
     container.scrollTop = container.scrollHeight;
+  }
+}
+
+// Bench view functions
+async function runBench() {
+  const promptEl = document.getElementById('bench-prompt');
+  const maxTokensEl = document.getElementById('bench-max-tokens');
+  const statusEl = document.getElementById('bench-status');
+  const resultsCard = document.getElementById('bench-results-card');
+  const resultsEl = document.getElementById('bench-results');
+  const runBtn = document.getElementById('bench-run-btn');
+  
+  if (!promptEl || !maxTokensEl || !statusEl) return;
+  
+  const prompt = promptEl.value.trim();
+  if (!prompt) {
+    statusEl.textContent = 'Please enter a prompt';
+    statusEl.style.color = 'rgb(239, 68, 68)';
+    return;
+  }
+  
+  const maxTokens = parseInt(maxTokensEl.value);
+  
+  // Disable button and show status
+  runBtn.disabled = true;
+  runBtn.textContent = 'Running…';
+  statusEl.textContent = 'Starting benchmark…';
+  statusEl.style.color = 'rgb(var(--neutral-500))';
+  resultsCard.style.display = 'none';
+  
+  const startTime = performance.now();
+  
+  try {
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        messages: [{role: 'user', content: prompt}],
+        max_tokens: maxTokens,
+        stream: false
+      })
+    });
+    
+    const endTime = performance.now();
+    const data = await resp.json();
+    
+    if (data.error) {
+      statusEl.textContent = `Error: ${data.error.message || JSON.stringify(data.error)}`;
+      statusEl.style.color = 'rgb(239, 68, 68)';
+      runBtn.disabled = false;
+      runBtn.textContent = 'Run Benchmark';
+      return;
+    }
+    
+    const totalTime = endTime - startTime;
+    const usage = data.usage || {};
+    const promptTokens = usage.prompt_tokens || 0;
+    const completionTokens = usage.completion_tokens || 0;
+    const totalTokens = usage.total_tokens || (promptTokens + completionTokens);
+    
+    // Calculate speeds
+    const prefillSpeed = promptTokens > 0 ? (promptTokens / (totalTime / 1000)) : 0;
+    const genSpeed = completionTokens > 0 ? (completionTokens / (totalTime / 1000)) : 0;
+    
+    // Show results
+    resultsCard.style.display = 'block';
+    resultsEl.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px">
+        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Total Time</div>
+          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${(totalTime / 1000).toFixed(2)}s</div>
+        </div>
+        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Prompt Tokens</div>
+          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${promptTokens.toLocaleString()}</div>
+        </div>
+        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Completion Tokens</div>
+          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${completionTokens.toLocaleString()}</div>
+        </div>
+        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Total Tokens</div>
+          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${totalTokens.toLocaleString()}</div>
+        </div>
+        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Prefill Speed</div>
+          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${prefillSpeed.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
+        </div>
+        <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Generation Speed</div>
+          <div style="font-size:24px;font-weight:600;color:rgb(var(--neutral-900))">${genSpeed.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s</span></div>
+        </div>
+      </div>
+      <div style="margin-top:16px;padding:16px;background:rgb(var(--neutral-50));border-radius:8px">
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Response</div>
+        <div style="font-size:13px;color:rgb(var(--neutral-700));line-height:1.6;white-space:pre-wrap;word-break:break-word">${escapeHtml(data.choices?.[0]?.message?.content || 'No response')}</div>
+      </div>
+    `;
+    
+    statusEl.textContent = 'Benchmark complete';
+    statusEl.style.color = 'rgb(34, 197, 94)';
+    
+  } catch (e) {
+    statusEl.textContent = `Failed: ${e.message}`;
+    statusEl.style.color = 'rgb(239, 68, 68)';
+  } finally {
+    runBtn.disabled = false;
+    runBtn.textContent = 'Run Benchmark';
   }
 }
 
