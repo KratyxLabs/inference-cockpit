@@ -543,6 +543,7 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
       <span id="meta-uptime">—</span>
       <span id="meta-requests">—</span>
     </div>
+    <div class="last-update" id="last-update" style="font-size:11px;color:rgb(var(--neutral-400));padding-left:20px"></div>
   </div>
   <div style="flex:1"></div>
   <button id="restart-btn" onclick="restartServer()" 
@@ -556,8 +557,6 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
     Unload Models
   </button>
 </div>
-
-<div class="last-update" id="last-update"></div>
 
 <!-- Serving Stats Section -->
 <div class="card">
