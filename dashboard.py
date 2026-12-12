@@ -695,6 +695,18 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 </div><!-- end container -->
 
 <script>
+// Inject provider info from Python
+const PROVIDER_NAME = "__PROVIDER_NAME__";
+const UPSTREAM_URL = "__UPSTREAM_URL__";
+
+// Global helper for stat rows (used by Models, Settings views)
+function statRow(label, value) {
+  return `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgb(var(--neutral-100))">
+    <span style="color:rgb(var(--neutral-500));font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">${escapeHtml(label)}</span>
+    <span style="color:rgb(var(--neutral-900));font-size:13px;font-weight:500;text-align:right;max-width:60%;word-break:break-all">${value}</span>
+  </div>`;
+}
+
 const fmt = (x, d=1) => x == null ? '—' : Number(x).toLocaleString(undefined, {maximumFractionDigits: d});
 const gb = x => x == null ? '—' : (x).toFixed(2) + ' GB';
 // Compact number formatting (oMLX style): 48.8M, 675.6K, 334
@@ -911,7 +923,7 @@ function switchView(view) {
             </div>
           </div>
         `;
-        loadModelsView();
+        // Note: initialization deferred until after appendChild in the common path below
       } else if (view === 'bench') {
         // Bench view — quick throughput test
         viewEl.innerHTML = `
@@ -954,6 +966,67 @@ function switchView(view) {
             </div>
           </div>
         `;
+      } else if (view === 'settings') {
+        // Settings view — preferences + system info
+        viewEl.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span class="title">Dashboard Settings</span>
+              </div>
+              <div class="card-body">
+                <div style="display:flex;flex-direction:column;gap:16px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
+                    <div>
+                      <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Dashboard Refresh Interval</div>
+                      <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">How often the dashboard auto-refreshes data</div>
+                    </div>
+                    <select id="settings-refresh" class="dash-select" onchange="saveSettings()">
+                      <option value="2000">2 seconds</option>
+                      <option value="5000" selected>5 seconds</option>
+                      <option value="10000">10 seconds</option>
+                      <option value="30000">30 seconds</option>
+                      <option value="60000">60 seconds</option>
+                    </select>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
+                    <div>
+                      <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Theme</div>
+                      <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">Light or dark mode</div>
+                    </div>
+                    <select id="settings-theme" class="dash-select" onchange="saveSettings()">
+                      <option value="light">Light</option>
+                      <option value="dark" selected>Dark</option>
+                    </select>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0">
+                    <div>
+                      <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Show Usage Heatmap</div>
+                      <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">Display hourly usage heatmap on dashboard</div>
+                    </div>
+                    <label style="position:relative;display:inline-block;width:44px;height:24px;cursor:pointer">
+                      <input type="checkbox" id="settings-heatmap" checked onchange="saveSettings()" style="opacity:0;width:0;height:0">
+                      <span style="position:absolute;top:0;left:0;right:0;bottom:0;background:rgb(59, 130, 246);border-radius:12px;transition:0.2s">
+                        <span style="position:absolute;top:2px;left:22px;width:20px;height:20px;background:white;border-radius:50%;transition:0.2s"></span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <span class="title">System Information</span>
+              </div>
+              <div class="card-body" id="settings-system-info">
+                <p style="color:rgb(var(--neutral-500));text-align:center;padding:20px 0">Loading…</p>
+              </div>
+            </div>
+          </div>
+        `;
+        // Note: initialization deferred until after appendChild in the common path below
       } else {
         // Generic placeholder for other views
         viewEl.className = 'view-container card';
@@ -974,6 +1047,14 @@ function switchView(view) {
       // Initialize logs view if it's the logs view
       if (view === 'logs') {
         initLogsView();
+      }
+      // Initialize models view if it's the models view
+      if (view === 'models') {
+        loadModelsView();
+      }
+      // Initialize settings view if it's the settings view
+      if (view === 'settings') {
+        loadSettingsView();
       }
     }
     viewEl.style.display = 'block';
@@ -1256,14 +1337,6 @@ async function loadModelsView() {
       if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
       if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
       return b + ' B';
-    }
-
-    // Helper for stat rows
-    function statRow(label, value) {
-      return `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgb(var(--neutral-100))">
-        <span style="color:rgb(var(--neutral-500));font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">${escapeHtml(label)}</span>
-        <span style="color:rgb(var(--neutral-900));font-size:13px;font-weight:500;text-align:right;max-width:60%;word-break:break-all">${value}</span>
-      </div>`;
     }
 
     // Build model details
@@ -1581,6 +1654,101 @@ async function runBench() {
     runBtn.disabled = false;
     runBtn.textContent = 'Run Benchmark';
   }
+}
+
+// Settings view functions
+function loadSettingsView() {
+  // Load saved settings from localStorage
+  const refreshSelect = document.getElementById('settings-refresh');
+  const themeSelect = document.getElementById('settings-theme');
+  const heatmapToggle = document.getElementById('settings-heatmap');
+  
+  if (refreshSelect) {
+    const saved = localStorage.getItem('dashboardRefreshInterval');
+    if (saved) refreshSelect.value = saved;
+  }
+  if (themeSelect) {
+    const saved = localStorage.getItem('theme');
+    if (saved) themeSelect.value = saved;
+  }
+  if (heatmapToggle) {
+    const saved = localStorage.getItem('showHeatmap');
+    if (saved !== null) heatmapToggle.checked = saved === 'true';
+  }
+  
+  // Load system info
+  loadSystemInfo();
+}
+
+function saveSettings() {
+  const refreshSelect = document.getElementById('settings-refresh');
+  const themeSelect = document.getElementById('settings-theme');
+  const heatmapToggle = document.getElementById('settings-heatmap');
+  
+  if (refreshSelect) {
+    localStorage.setItem('dashboardRefreshInterval', refreshSelect.value);
+  }
+  if (themeSelect) {
+    localStorage.setItem('theme', themeSelect.value);
+    // Apply theme immediately
+    document.documentElement.setAttribute('data-theme', themeSelect.value);
+  }
+  if (heatmapToggle) {
+    localStorage.setItem('showHeatmap', heatmapToggle.checked);
+  }
+}
+
+async function loadSystemInfo() {
+  const infoEl = document.getElementById('settings-system-info');
+  if (!infoEl) return;
+  
+  try {
+    const [memResp, dataResp] = await Promise.all([
+      fetch('/api/system-memory'),
+      fetch('/api/data')
+    ]);
+    const mem = await memResp.json();
+    const data = await dataResp.json();
+    
+    let html = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 32px">';
+    
+    // Left column — system
+    html += '<div>';
+    html += '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:8px">System</div>';
+    html += statRow('Platform', escapeHtml(mem.platform || '—'));
+    html += statRow('Total Memory', (mem.total_gb || 0).toFixed(1) + ' GB');
+    html += statRow('Used Memory', (mem.used_gb || 0).toFixed(1) + ' GB');
+    html += statRow('Free Memory', (mem.free_gb || 0).toFixed(1) + ' GB');
+    html += '</div>';
+    
+    // Right column — inference server
+    html += '<div>';
+    html += '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:8px">Inference Server</div>';
+    html += statRow('Provider', escapeHtml(PROVIDER_NAME || '—'));
+    html += statRow('Upstream', escapeHtml(UPSTREAM_URL || '—'));
+    html += statRow('Model', escapeHtml(data.model || '—'));
+    html += statRow('Uptime', formatUptime(data.uptime_s || 0));
+    html += statRow('Ready', data.ready ? '✅ Yes' : '❌ No');
+    html += '</div>';
+    
+    html += '</div>';
+    
+    infoEl.innerHTML = html;
+    
+  } catch (e) {
+    infoEl.innerHTML = `<p style="color:rgb(239,68,68);text-align:center;padding:20px 0">Failed to load: ${escapeHtml(e.message)}</p>`;
+  }
+}
+
+function formatUptime(seconds) {
+  if (!seconds) return '—';
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
 }
 
 // Update nav status dot and uptime
@@ -2646,7 +2814,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
-            self.wfile.write(PAGE.encode())
+            # Replace placeholders with actual provider info
+            html = PAGE.replace('__PROVIDER_NAME__', PROVIDER.name).replace('__UPSTREAM_URL__', UPSTREAM)
+            self.wfile.write(html.encode())
         else:
             self.send_response(404)
             self.end_headers()
