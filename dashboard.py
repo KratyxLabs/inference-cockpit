@@ -537,6 +537,12 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
     <span id="server-status-text" style="font-size:14px;font-weight:600;color:rgb(var(--neutral-700))">Checking…</span>
   </div>
   <div style="flex:1"></div>
+  <div id="server-meta" style="display:flex;gap:16px;align-items:center;font-size:12px;color:rgb(var(--neutral-500))">
+    <span id="meta-pid">—</span>
+    <span id="meta-model">—</span>
+    <span id="meta-uptime">—</span>
+    <span id="meta-requests">—</span>
+  </div>
   <button id="restart-btn" onclick="restartServer()" 
           style="padding:8px 16px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:rgb(var(--neutral-700));display:flex;align-items:center;gap:6px">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
@@ -549,8 +555,6 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   </button>
 </div>
 
-<h1><span class="dot" id="status-dot"></span> Inference Cockpit</h1>
-<div class="sub" id="sub">connecting…</div>
 <div class="last-update" id="last-update"></div>
 
 <!-- Serving Stats Section -->
@@ -2004,19 +2008,9 @@ async function tick() {
     const d = await resp.json();
     
     if (d.error) {
-      document.getElementById('sub').textContent = d.error;
-      document.getElementById('status-dot').className = 'dot err';
+      document.getElementById('server-status-text').textContent = d.error;
+      document.getElementById('server-status-dot').style.background = 'rgb(239, 68, 68)';
       return;
-    }
-    
-    // Status dot
-    const dot = document.getElementById('status-dot');
-    if (d.ready && d.memory_pressure === 'normal' && d.thermal_state === 'nominal') {
-      dot.className = 'dot ok';
-    } else if (d.memory_pressure === 'warning' || d.thermal_state === 'fair') {
-      dot.className = 'dot warn';
-    } else {
-      dot.className = 'dot err';
     }
     
     // Update nav bar status
@@ -2025,12 +2019,14 @@ async function tick() {
     // Update server control bar status
     updateServerStatus(d);
     
-    // Sub header
+    // Update server meta fields
     const uptime = d.uptime_s > 3600 ? (d.uptime_s/3600).toFixed(1)+'h' :
                    d.uptime_s > 60 ? (d.uptime_s/60).toFixed(0)+'m' :
                    d.uptime_s.toFixed(0)+'s';
-    document.getElementById('sub').textContent =
-      `PID ${d.pid} · ${d.model} · up ${uptime} · ${d.requests_active}/${d.requests_capacity} active`;
+    document.getElementById('meta-pid').textContent = `PID ${d.pid}`;
+    document.getElementById('meta-model').textContent = d.model;
+    document.getElementById('meta-uptime').textContent = `up ${uptime}`;
+    document.getElementById('meta-requests').textContent = `${d.requests_active}/${d.requests_capacity} active`;
     
     // Populate model selector
     if (d.models && d.models.length > 0) {
@@ -2675,8 +2671,8 @@ async function tick() {
     renderUsageHistory();
     
   } catch(e) {
-    document.getElementById('sub').textContent = 'Fetch error: ' + e.message;
-    document.getElementById('status-dot').className = 'dot err';
+    document.getElementById('server-status-text').textContent = 'Fetch error: ' + e.message;
+    document.getElementById('server-status-dot').style.background = 'rgb(239, 68, 68)';
   }
 }
 
