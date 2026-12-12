@@ -441,9 +441,10 @@ def run_benchmark(bench_id: str, upstream: str, model: str) -> None:
         _run_warmup(upstream, model, warmup_mode, context_profile)
         
         # Single request tests
+        total_tests = len(prompt_lengths) + len(batch_sizes)
         for i, prompt_length in enumerate(prompt_lengths):
             run.current_test = f"PP{prompt_length} (single)"
-            run.progress = i
+            run.progress = i + 1
             
             try:
                 result = _run_single_test(
@@ -466,7 +467,7 @@ def run_benchmark(bench_id: str, upstream: str, model: str) -> None:
         base_idx = len(prompt_lengths)
         for i, batch_size in enumerate(batch_sizes):
             run.current_test = f"Batch {batch_size}"
-            run.progress = base_idx + i
+            run.progress = base_idx + i + 1
             
             try:
                 result = _run_batch_test(
