@@ -886,6 +886,32 @@ function switchView(view) {
             </div>
           </div>
         `;
+      } else if (view === 'models') {
+        // Models view — rich detail from /api/models
+        viewEl.innerHTML = `
+          <div id="models-content-inner" style="display:flex;flex-direction:column;gap:16px">
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                <span class="title">Model Details</span>
+                <button onclick="loadModelsView()" style="margin-left:auto;padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Refresh</button>
+              </div>
+              <div class="card-body" id="models-body">
+                <p style="color:rgb(var(--neutral-500));text-align:center;padding:20px 0">Loading model data…</p>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/></svg>
+                <span class="title">Memory Breakdown</span>
+              </div>
+              <div class="card-body" id="models-memory-body">
+                <p style="color:rgb(var(--neutral-500));text-align:center;padding:20px 0">Loading…</p>
+              </div>
+            </div>
+          </div>
+        `;
+        loadModelsView();
       } else {
         // Generic placeholder for other views
         viewEl.className = 'view-container card';
@@ -1153,6 +1179,153 @@ function setLogView(mode) {
 
 function toggleLogView() {
   setLogView(logViewMode === 'table' ? 'raw' : 'table');
+}
+
+// Models view functions
+async function loadModelsView() {
+  const bodyEl = document.getElementById('models-body');
+  const memEl = document.getElementById('models-memory-body');
+  if (!bodyEl) return;
+
+  try {
+    const [statusResp, dataResp] = await Promise.all([
+      fetch('/api/models'),
+      fetch('/api/data')
+    ]);
+    const status = await statusResp.json();
+    const data = await dataResp.json();
+
+    if (status.error) {
+      bodyEl.innerHTML = `<p style="color:rgb(239,68,68);text-align:center;padding:20px 0">Error: ${escapeHtml(status.error)}</p>`;
+      return;
+    }
+
+    const model = (data.models && data.models[0]) || {};
+    const identity = status.identity || {};
+    const memPlan = status.memory_plan || {};
+    const modelInfo = memPlan.model || {};
+    const budget = memPlan.budget || {};
+    const device = memPlan.device || {};
+
+    // Helper for bytes -> human readable
+    function fmtBytes(b) {
+      if (!b) return '—';
+      if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+      if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+      if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+      return b + ' B';
+    }
+
+    // Helper for stat rows
+    function statRow(label, value) {
+      return `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgb(var(--neutral-100))">
+        <span style="color:rgb(var(--neutral-500));font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">${escapeHtml(label)}</span>
+        <span style="color:rgb(var(--neutral-900));font-size:13px;font-weight:500;text-align:right;max-width:60%;word-break:break-all">${value}</span>
+      </div>`;
+    }
+
+    // Build model details
+    let html = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 32px">';
+
+    // Left column — identity & capabilities
+    html += '<div>';
+    html += statRow('Model ID', escapeHtml(model.id || '—'));
+    html += statRow('Context Length', (model.context_length || model.max_model_len || 0).toLocaleString() + ' tokens');
+    html += statRow('Owned By', escapeHtml(model.owned_by || '—'));
+    html += statRow('Vision', model.vision ? '✅ Yes' : '❌ No');
+    html += statRow('Input Modalities', (model.input_modalities || []).map(m => `<span style="background:rgb(var(--neutral-100));padding:2px 8px;border-radius:4px;font-size:11px;margin:2px">${escapeHtml(m)}</span>`).join('') || '—');
+
+    // Limits
+    if (model.limits) {
+      const lim = model.limits;
+      html += statRow('Max Request', fmtBytes(lim.request_bytes));
+      html += statRow('Max Images', lim.images || '—');
+      html += statRow('Max Image Size', fmtBytes(lim.image_bytes));
+      html += statRow('Max PDF Size', fmtBytes(lim.pdf_bytes));
+      html += statRow('Max PDF Pages', lim.pdf_pages || '—');
+    }
+    html += '</div>';
+
+    // Right column — architecture & quantization
+    html += '<div>';
+    const cache = identity.cache || {};
+    const kv = identity.kv || {};
+    html += statRow('DType', escapeHtml(cache.dtype || '—'));
+    html += statRow('Cached States', escapeHtml(cache.cached_states || '—'));
+    html += statRow('Activations', escapeHtml(cache.activations || '—'));
+    html += statRow('Block Tokens', cache.block_tokens || '—');
+    html += statRow('KV Format', escapeHtml(kv.format || '—'));
+    html += statRow('KV Quantization', escapeHtml(kv.quantization || '—'));
+    html += statRow('KV Scale Type', escapeHtml(kv.scale_type || '—'));
+    html += statRow('Key Layout', escapeHtml(kv.key_layout || '—'));
+    html += statRow('Value Layout', escapeHtml(kv.value_layout || '—'));
+    html += statRow('Attention Layers', modelInfo.attention_layers || '—');
+    html += statRow('KV Heads', modelInfo.kv_heads || '—');
+    html += statRow('Head Dimension', modelInfo.head_dimension || '—');
+    html += statRow('KV Page Tokens', modelInfo.kv_page_tokens || '—');
+    html += statRow('State Format', escapeHtml(modelInfo.state_format || '—'));
+    html += '</div>';
+    html += '</div>';
+
+    // Device info bar
+    if (device.device_name) {
+      html += `<div style="margin-top:16px;padding:12px 16px;background:rgb(var(--neutral-50));border-radius:8px;display:flex;gap:24px;flex-wrap:wrap;font-size:12px;color:rgb(var(--neutral-600))">
+        <span>🖥️ ${escapeHtml(device.device_name)}</span>
+        <span>🎮 ${device.gpu_core_count || '?'} GPU cores</span>
+        <span>💾 ${fmtBytes(device.physical_memory_bytes)} RAM</span>
+        <span>macOS ${escapeHtml(device.macos_version || '?')}</span>
+        ${device.has_unified_memory ? '<span>⚡ Unified Memory</span>' : ''}
+      </div>`;
+    }
+
+    bodyEl.innerHTML = html;
+
+    // Memory breakdown card
+    if (memEl) {
+      const mem = modelInfo.memory || {};
+      let memHtml = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 32px">';
+
+      // Left — model weights
+      memHtml += '<div>';
+      memHtml += '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:8px">Model Weights</div>';
+      memHtml += statRow('Target Weights', fmtBytes(mem.target_weights_bytes));
+      memHtml += statRow('Draft Weights', fmtBytes(mem.draft_weights_bytes));
+      memHtml += statRow('Vision Weights', fmtBytes(mem.vision_weights_bytes));
+      memHtml += statRow('Shared Prefill', fmtBytes(mem.shared_prefill_bytes));
+      memHtml += statRow('Shared Decode', fmtBytes(mem.shared_decode_bytes));
+      memHtml += statRow('Lane State', fmtBytes(mem.lane_state_bytes));
+      memHtml += '</div>';
+
+      // Right — runtime overhead
+      memHtml += '<div>';
+      memHtml += '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:8px">Runtime & Budget</div>';
+      memHtml += statRow('Page Table', fmtBytes(mem.page_table_bytes));
+      memHtml += statRow('Pipeline Reserve', fmtBytes(mem.pipeline_reserve_bytes));
+      memHtml += statRow('Runtime Overhead', fmtBytes(mem.runtime_overhead_reserve_bytes));
+      memHtml += statRow('Streamed Table', fmtBytes(mem.streamed_table_bytes));
+      memHtml += statRow('State Staging', fmtBytes(mem.state_staging_bytes));
+      memHtml += statRow('KV Page Bytes', fmtBytes(mem.kv_page_bytes));
+
+      // Budget summary
+      if (budget.hard_budget_bytes) {
+        memHtml += `<div style="margin-top:12px;padding:10px 14px;background:rgb(var(--neutral-50));border-radius:8px">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:6px">Memory Budget</div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px">
+            <span>Hard limit: <strong>${fmtBytes(budget.hard_budget_bytes)}</strong></span>
+            <span>KV capacity: <strong>${fmtBytes(budget.kv_capacity_bytes)}</strong></span>
+            <span>KV tokens: <strong>${(budget.kv_capacity_tokens || 0).toLocaleString()}</strong></span>
+          </div>
+        </div>`;
+      }
+      memHtml += '</div>';
+      memHtml += '</div>';
+
+      memEl.innerHTML = memHtml;
+    }
+
+  } catch (e) {
+    bodyEl.innerHTML = `<p style="color:rgb(239,68,68);text-align:center;padding:20px 0">Failed to load: ${escapeHtml(e.message)}</p>`;
+  }
 }
 
 // Chat view functions
@@ -2296,6 +2469,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header('Access-Control-Allow-Origin', '*')
                 self.end_headers()
                 self.wfile.write(json.dumps({'files': log_files}).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path == '/api/models':
+            # Raw model status from provider
+            try:
+                import urllib.request
+                url = f'{UPSTREAM}/status'
+                with urllib.request.urlopen(url, timeout=5) as r:
+                    status = json.loads(r.read())
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(json.dumps(status).encode())
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json')
