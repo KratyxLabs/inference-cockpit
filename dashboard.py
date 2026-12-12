@@ -262,7 +262,7 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 .last-update {
   font-size: 11px;
   color: rgb(var(--neutral-400));
-  margin-bottom: 24px;
+  margin-bottom: 0;
 }
 
 /* Stat tiles grid - matching oMLX serving-stat-tile with 2x2 on mobile, 4-across on desktop */
