@@ -7,7 +7,7 @@ The dashboard is server-agnostic: all server-specific data collection lives
 behind a provider interface (providers/). Splash is the current provider;
 additional providers (oMLX, vLLM, ...) can be added without touching the UI.
 
-Version: 0.3.0
+Version: 0.3.2
 
 Usage: python3 dashboard.py  (then open http://127.0.0.1:8590)
 """
