@@ -531,18 +531,20 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 <div id="dashboard-content">
 
 <!-- Server Control Bar -->
-<div style="display:flex;align-items:center;gap:16px;padding:16px 24px;background:rgb(var(--white));border:1px solid rgb(var(--neutral-200));border-radius:12px;margin-bottom:20px">
-  <div style="display:flex;align-items:center;gap:10px">
-    <span class="dot" id="server-status-dot" style="width:10px;height:10px;border-radius:50%;background:rgb(var(--neutral-400))"></span>
-    <span id="server-status-text" style="font-size:14px;font-weight:600;color:rgb(var(--neutral-700))">Checking…</span>
+<div style="display:flex;align-items:flex-start;gap:16px;padding:16px 24px;background:rgb(var(--white));border:1px solid rgb(var(--neutral-200));border-radius:12px;margin-bottom:20px">
+  <div style="display:flex;flex-direction:column;gap:6px">
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="dot" id="server-status-dot" style="width:10px;height:10px;border-radius:50%;background:rgb(var(--neutral-400))"></span>
+      <span id="server-status-text" style="font-size:14px;font-weight:600;color:rgb(var(--neutral-700))">Checking…</span>
+    </div>
+    <div id="server-meta" style="display:flex;gap:16px;align-items:center;font-size:12px;color:rgb(var(--neutral-500));padding-left:20px">
+      <span id="meta-pid">—</span>
+      <span id="meta-model">—</span>
+      <span id="meta-uptime">—</span>
+      <span id="meta-requests">—</span>
+    </div>
   </div>
   <div style="flex:1"></div>
-  <div id="server-meta" style="display:flex;gap:16px;align-items:center;font-size:12px;color:rgb(var(--neutral-500))">
-    <span id="meta-pid">—</span>
-    <span id="meta-model">—</span>
-    <span id="meta-uptime">—</span>
-    <span id="meta-requests">—</span>
-  </div>
   <button id="restart-btn" onclick="restartServer()" 
           style="padding:8px 16px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:rgb(var(--neutral-700));display:flex;align-items:center;gap:6px">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
