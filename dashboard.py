@@ -480,6 +480,10 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   color: rgb(var(--neutral-500));
   margin-top: 2px;
 }
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 </style>
 </head>
 <body class="bg-grain">
@@ -525,6 +529,26 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
 
 <div class="container">
 <div id="dashboard-content">
+
+<!-- Server Control Bar -->
+<div style="display:flex;align-items:center;gap:16px;padding:16px 24px;background:rgb(var(--white));border:1px solid rgb(var(--neutral-200));border-radius:12px;margin-bottom:20px">
+  <div style="display:flex;align-items:center;gap:10px">
+    <span class="dot" id="server-status-dot" style="width:10px;height:10px;border-radius:50%;background:rgb(var(--neutral-400))"></span>
+    <span id="server-status-text" style="font-size:14px;font-weight:600;color:rgb(var(--neutral-700))">Checking…</span>
+  </div>
+  <div style="flex:1"></div>
+  <button id="restart-btn" onclick="restartServer()" 
+          style="padding:8px 16px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:rgb(var(--neutral-700));display:flex;align-items:center;gap:6px">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+    Restart Server
+  </button>
+  <button id="unload-btn" onclick="unloadModels()" 
+          style="padding:8px 16px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:rgb(var(--neutral-700));display:flex;align-items:center;gap:6px">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+    Unload Models
+  </button>
+</div>
+
 <h1><span class="dot" id="status-dot"></span> Inference Cockpit</h1>
 <div class="sub" id="sub">connecting…</div>
 <div class="last-update" id="last-update"></div>
@@ -1767,6 +1791,89 @@ function updateNavStatus(data) {
   }
 }
 
+// Server control functions
+async function restartServer() {
+  if (!confirm('Restart the inference server? This will temporarily interrupt all active requests.')) {
+    return;
+  }
+  
+  const btn = document.getElementById('restart-btn');
+  const originalText = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Restarting…';
+  
+  try {
+    const resp = await fetch('/api/server/restart');
+    const data = await resp.json();
+    
+    if (data.success) {
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Restarted';
+      btn.style.background = 'rgb(34, 197, 94)';
+      btn.style.color = 'white';
+      btn.style.borderColor = 'rgb(34, 197, 94)';
+      
+      // Refresh after 3 seconds
+      setTimeout(() => location.reload(), 3000);
+    } else {
+      throw new Error(data.message || 'Restart failed');
+    }
+  } catch (e) {
+    btn.innerHTML = originalText;
+    btn.disabled = false;
+    alert('Failed to restart server: ' + e.message);
+  }
+}
+
+async function unloadModels() {
+  if (!confirm('Unload all models from memory? The server will need to reload them on the next request.')) {
+    return;
+  }
+  
+  const btn = document.getElementById('unload-btn');
+  const originalText = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> Unloading…';
+  
+  try {
+    const resp = await fetch('/api/server/unload');
+    const data = await resp.json();
+    
+    if (data.success) {
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Unloaded';
+      btn.style.background = 'rgb(34, 197, 94)';
+      btn.style.color = 'white';
+      btn.style.borderColor = 'rgb(34, 197, 94)';
+      
+      // Refresh after 2 seconds
+      setTimeout(() => location.reload(), 2000);
+    } else {
+      throw new Error(data.message || 'Unload failed');
+    }
+  } catch (e) {
+    btn.innerHTML = originalText;
+    btn.disabled = false;
+    alert('Failed to unload models: ' + e.message);
+  }
+}
+
+// Update server status bar
+function updateServerStatus(data) {
+  const dot = document.getElementById('server-status-dot');
+  const text = document.getElementById('server-status-text');
+  
+  if (!dot || !text) return;
+  
+  if (data.ready) {
+    dot.style.background = 'rgb(34, 197, 94)';
+    text.textContent = 'Splash Running';
+    text.style.color = 'rgb(34, 197, 94)';
+  } else {
+    dot.style.background = 'rgb(239, 68, 68)';
+    text.textContent = 'Splash Offline';
+    text.style.color = 'rgb(239, 68, 68)';
+  }
+}
+
 // Initialize navigation on load
 document.addEventListener('DOMContentLoaded', initNavigation);
 
@@ -1914,6 +2021,9 @@ async function tick() {
     
     // Update nav bar status
     updateNavStatus(d);
+    
+    // Update server control bar status
+    updateServerStatus(d);
     
     // Sub header
     const uptime = d.uptime_s > 3600 ? (d.uptime_s/3600).toFixed(1)+'h' :
@@ -2787,6 +2897,53 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header('Access-Control-Allow-Origin', '*')
                 self.end_headers()
                 self.wfile.write(json.dumps({'files': log_files}).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path == '/api/server/restart':
+            # Restart Splash via launchctl
+            try:
+                import subprocess
+                result = subprocess.run(
+                    ['launchctl', 'kickstart', '-k', f'gui/{os.getuid()}/com.vicstudio.splash'],
+                    capture_output=True, text=True, timeout=10
+                )
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    'success': result.returncode == 0,
+                    'message': 'Server restart initiated' if result.returncode == 0 else result.stderr
+                }).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path == '/api/server/unload':
+            # Unload models by killing the Splash process (idle-release will handle it)
+            try:
+                import subprocess
+                # Get PID from status endpoint
+                import urllib.request
+                with urllib.request.urlopen(f'{UPSTREAM}/status', timeout=5) as r:
+                    status = json.loads(r.read())
+                pid = status.get('instance', {}).get('pid')
+                if not pid:
+                    raise ValueError('Could not determine server PID')
+                
+                # Kill the process gracefully
+                result = subprocess.run(['kill', str(pid)], capture_output=True, text=True, timeout=5)
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    'success': result.returncode == 0,
+                    'message': 'Server process terminated' if result.returncode == 0 else result.stderr
+                }).encode())
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json')
