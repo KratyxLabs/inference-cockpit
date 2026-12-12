@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inference Cockpit — Dense Data Mockup</title>
+<style>
+:root {
+  --surface-0: 10 10 11;
+  --surface-1: 18 18 19;
+  --surface-2: 24 24 26;
+  --surface-3: 32 32 35;
+  --border-subtle: 40 40 44;
+  --border-strong: 56 56 60;
+  
+  --text-primary: 240 240 242;
+  --text-secondary: 160 160 168;
+  --text-tertiary: 110 110 118;
+  
+  --accent-blue: 59 130 246;
+  --accent-green: 52 199 123;
+  --accent-yellow: 255 199 0;
+  --accent-red: 255 99 99;
+  --accent-purple: 175 82 222;
+  --accent-orange: 255 159 10;
+  
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-sans);
+  background: rgb(var(--surface-0));
+  color: rgb(var(--text-primary));
+  line-height: 1.5;
+}
+
+.top-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  background: rgb(var(--surface-1));
+  border-bottom: 1px solid rgb(var(--border-subtle));
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.top-bar .logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--accent-green));
+  position: relative;
+}
+
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgb(var(--accent-green));
+  opacity: 0.4;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(1.5); opacity: 0; }
+}
+
+.time-range {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  background: rgb(var(--surface-2));
+  border-radius: 8px;
+  padding: 3px;
+  border: 1px solid rgb(var(--border-subtle));
+}
+
+.time-btn {
+  padding: 5px 12px;
+  border: none;
+  background: transparent;
+  color: rgb(var(--text-tertiary));
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.time-btn.active {
+  background: rgb(var(--surface-3));
+  color: rgb(var(--text-primary));
+}
+
+.time-btn:hover:not(.active) {
+  color: rgb(var(--text-secondary));
+}
+
+.container {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 20px 24px;
+}
+
+/* Panel Grid */
+.panel-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 16px;
+}
+
+.panel {
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.panel-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid rgb(var(--border-subtle));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--text-secondary));
+}
+
+.panel-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.panel-badge.live {
+  color: rgb(var(--accent-green));
+  background: rgba(52, 199, 123, 0.1);
+}
+
+.panel-body {
+  padding: 16px;
+}
+
+/* Span utilities */
+.span-3 { grid-column: span 3; }
+.span-4 { grid-column: span 4; }
+.span-6 { grid-column: span 6; }
+.span-8 { grid-column: span 8; }
+.span-12 { grid-column: span 12; }
+
+/* Big Number Panels */
+.big-number {
+  text-align: center;
+  padding: 8px 0;
+}
+
+.big-number .value {
+  font-family: var(--font-mono);
+  font-size: 42px;
+  font-weight: 700;
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.big-number .unit {
+  font-size: 16px;
+  color: rgb(var(--text-tertiary));
+  font-weight: 500;
+}
+
+.big-number .label {
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 8px;
+}
+
+.big-number .trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.big-number .trend.up { color: rgb(var(--accent-green)); }
+.big-number .trend.down { color: rgb(var(--accent-red)); }
+
+/* Chart placeholders with SVG */
+.chart-area {
+  width: 100%;
+  height: 160px;
+}
+
+/* Latency chart with SLO line */
+.latency-chart {
+  position: relative;
+}
+
+.slo-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed rgb(var(--accent-red));
+  opacity: 0.5;
+}
+
+.slo-label {
+  position: absolute;
+  right: 4px;
+  font-size: 10px;
+  color: rgb(var(--accent-red));
+  transform: translateY(-100%);
+}
+
+/* Stacked area for queue */
+.queue-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 12px;
+  font-size: 11px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgb(var(--text-secondary));
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+/* Gauge row */
+.gauge-row {
+  display: flex;
+  gap: 16px;
+}
+
+.mini-gauge {
+  flex: 1;
+  text-align: center;
+}
+
+.mini-gauge .gauge-ring {
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 8px;
+}
+
+.mini-gauge .gauge-label {
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+}
+
+.mini-gauge .gauge-value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+}
+
+/* Table */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.data-table th {
+  text-align: left;
+  padding: 8px 12px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgb(var(--text-tertiary));
+  border-bottom: 1px solid rgb(var(--border-subtle));
+}
+
+.data-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgb(var(--border-subtle));
+  color: rgb(var(--text-secondary));
+}
+
+.data-table td.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-primary));
+}
+
+.data-table tr:hover td {
+  background: rgb(var(--surface-3));
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.status-pill.ok {
+  color: rgb(var(--accent-green));
+  background: rgba(52, 199, 123, 0.1);
+}
+
+.status-pill.warn {
+  color: rgb(var(--accent-yellow));
+  background: rgba(255, 199, 0, 0.1);
+}
+
+/* Heatmap */
+.heatmap {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 2px;
+}
+
+.heatmap-cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: rgb(var(--surface-3));
+}
+
+.heatmap-cell.l1 { background: rgba(59, 130, 246, 0.2); }
+.heatmap-cell.l2 { background: rgba(59, 130, 246, 0.4); }
+.heatmap-cell.l3 { background: rgba(59, 130, 246, 0.6); }
+.heatmap-cell.l4 { background: rgba(59, 130, 246, 0.8); }
+
+.heatmap-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 10px;
+  color: rgb(var(--text-tertiary));
+}
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="logo">
+    <span class="pulse-dot"></span>
+    Inference Cockpit
+  </div>
+  <div class="time-range">
+    <button class="time-btn">5m</button>
+    <button class="time-btn">15m</button>
+    <button class="time-btn active">1h</button>
+    <button class="time-btn">6h</button>
+    <button class="time-btn">24h</button>
+    <button class="time-btn">7d</button>
+  </div>
+</div>
+
+<div class="container">
+  <div class="panel-grid">
+    <!-- Row 1: Big numbers -->
+    <div class="panel span-3">
+      <div class="panel-body">
+        <div class="big-number">
+          <div class="value">847.3</div>
+          <div class="unit">tok/s</div>
+          <div class="label">Generation Speed</div>
+          <div class="trend up">↑ +8% vs last hour</div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="panel span-3">
+      <div class="panel-body">
+        <div class="big-number">
+          <div class="value">143</div>
+          <div class="unit">ms</div>
+          <div class="label">Time to First Token</div>
+          <div class="trend up">↓ -12ms improved</div>
+        </div>
+        </div>
+    </div>
+    
+    <div class="panel span-3">
+      <div class="panel-body">
+        <div class="big-number">
+          <div class="value">88.7<span class="unit">%</span></div>
+          <div class="label">Cache Efficiency</div>
+          <div class="trend up">↑ +3% today</div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="panel span-3">
+      <div class="panel-body">
+        <div class="big-number">
+          <div class="value">1,221</div>
+          <div class="label">Requests (1h)</div>
+          <div class="trend up">↑ +12%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 2: Latency chart + Queue -->
+    <div class="panel span-8">
+      <div class="panel-header">
+        <span class="panel-title">Token Generation Speed</span>
+        <span class="panel-badge live">Live</span>
+      </div>
+      <div class="panel-body">
+        <svg class="chart-area" viewBox="0 0 800 160" preserveAspectRatio="none">
+          <!-- Grid lines -->
+          <line x1="0" y1="40" x2="800" y2="40" stroke="rgb(40,40,44)" stroke-width="1"/>
+          <line x1="0" y1="80" x2="800" y2="80" stroke="rgb(40,40,44)" stroke-width="1"/>
+          <line x1="0" y1="120" x2="800" y2="120" stroke="rgb(40,40,44)" stroke-width="1"/>
+          
+          <!-- SLO line -->
+          <line x1="0" y1="50" x2="800" y2="50" stroke="rgb(255,99,99)" stroke-width="1" stroke-dasharray="4,4" opacity="0.5"/>
+          
+          <!-- Area fill -->
+          <path d="M0,100 L50,95 L100,90 L150,85 L200,88 L250,80 L300,75 L350,70 L400,65 L450,60 L500,55 L550,58 L600,50 L650,45 L700,48 L750,42 L800,40 L800,160 L0,160 Z" 
+                fill="url(#blueGradient)" opacity="0.3"/>
+          
+          <!-- Line -->
+          <polyline points="0,100 50,95 100,90 150,85 200,88 250,80 300,75 350,70 400,65 450,60 500,55 550,58 600,50 650,45 700,48 750,42 800,40" 
+                    fill="none" stroke="rgb(59,130,246)" stroke-width="2"/>
+          
+          <defs>
+            <linearGradient id="blueGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" style="stop-color:rgb(59,130,246);stop-opacity:0.4"/>
+              <stop offset="100%" style="stop-color:rgb(59,130,246);stop-opacity:0"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="queue-legend">
+          <div class="legend-item">
+            <span class="legend-dot" style="background: rgb(59,130,246)"></span>
+            Generation tok/s
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot" style="background: rgb(255,99,99)"></span>
+            SLO threshold (500 tok/s)
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="panel span-4">
+      <div class="panel-header">
+        <span class="panel-title">Request Queue</span>
+      </div>
+      <div class="panel-body">
+        <svg class="chart-area" viewBox="0 0 400 160" preserveAspectRatio="none">
+          <!-- Stacked area: running vs waiting -->
+          <path d="M0,140 L40,135 L80,130 L120,125 L160,120 L200,115 L240,110 L280,105 L320,100 L360,95 L400,90 L400,160 L0,160 Z" 
+                fill="rgba(52,199,123,0.3)"/>
+          <path d="M0,150 L40,148 L80,145 L120,142 L160,140 L200,138 L240,135 L280,132 L320,130 L360,128 L400,125 L400,160 L0,160 Z" 
+                fill="rgba(255,199,0,0.3)"/>
+          
+          <polyline points="0,140 40,135 80,130 120,125 160,120 200,115 240,110 280,105 320,100 360,95 400,90" 
+                    fill="none" stroke="rgb(52,199,123)" stroke-width="2"/>
+          <polyline points="0,150 40,148 80,145 120,142 160,140 200,138 240,135 280,132 320,130 360,128 400,125" 
+                    fill="none" stroke="rgb(255,199,0)" stroke-width="2"/>
+        </svg>
+        <div class="queue-legend">
+          <div class="legend-item">
+            <span class="legend-dot" style="background: rgb(52,199,123)"></span>
+            Running (0)
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot" style="background: rgb(255,199,0)"></span>
+            Waiting (0)
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 3: Gauges + Memory + Recent requests -->
+    <div class="panel span-4">
+      <div class="panel-header">
+        <span class="panel-title">System Health</span>
+      </div>
+      <div class="panel-body">
+        <div class="gauge-row">
+          <div class="mini-gauge">
+            <svg class="gauge-ring" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="32" fill="none" stroke="rgb(40,40,44)" stroke-width="8"/>
+              <circle cx="40" cy="40" r="32" fill="none" stroke="rgb(52,199,123)" stroke-width="8"
+                      stroke-dasharray="150 201" stroke-linecap="round" transform="rotate(-90 40 40)"/>
+              <text x="40" y="44" text-anchor="middle" fill="rgb(240,240,242)" font-size="14" font-weight="600" font-family="monospace">45%</text>
+            </svg>
+            <div class="gauge-label">Memory</div>
+            <div class="gauge-value">22.5 GB</div>
+          </div>
+          
+          <div class="mini-gauge">
+            <svg class="gauge-ring" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="32" fill="none" stroke="rgb(40,404044)" stroke-width="8"/>
+              <circle cx="40" cy="40" r="32" fill="none" stroke="rgb(59,130,246)" stroke-width="8"
+                      stroke-dasharray="60 201" stroke-linecap="round" transform="rotate(-90 40 40)"/>
+              <text x="40" y="44" text-anchor="middle" fill="rgb(240,240,242)" font-size="14" font-weight="600" font-family="monospace">30%</text>
+            </svg>
+            <div class="gauge-label">KV Cache</div>
+            <div class="gauge-value">0.4 GB</div>
+          </div>
+          
+          <div class="mini-gauge">
+            <svg class="gauge-ring" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="32" fill="none" stroke="rgb(40,40,44)" stroke-width="8"/>
+              <circle cx="40" cy="40" r="32" fill="none" stroke="rgb(52,199,123)" stroke-width="8"
+                      stroke-dasharray="30 201" stroke-linecap="round" transform="rotate(-90 40 40)"/>
+              <text x="40" y="44" text-anchor="middle" fill="rgb(240,240,242)" font-size="14" font-weight="600" font-family="monospace">15%</text>
+            </svg>
+            <div class="gauge-label">Thermal</div>
+            <div class="gauge-value">Nominal</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="panel span-4">
+      <div class="panel-header">
+        <span class="panel-title">Memory Breakdown</span>
+      </div>
+      <div class="panel-body">
+        <table class="data-table">
+          <tr>
+            <td>Model Weights</td>
+            <td class="mono">21.4 GB</td>
+          </tr>
+          <tr>
+            <td>KV Cache</td>
+            <td class="mono">0.4 GB</td>
+          </tr>
+          <tr>
+            <td>States</td>
+            <td class="mono">0.8 GB</td>
+          </tr>
+          <tr>
+            <td>Runtime</td>
+            <td class="mono">0.5 GB</td>
+          </tr>
+          <tr>
+            <td style="font-weight:600;color:rgb(var(--text-primary))">Total</td>
+            <td class="mono" style="font-weight:600">23.1 GB</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+    
+    <div class="panel span-4">
+      <div class="panel-header">
+        <span class="panel-title">Recent Requests</span>
+      </div>
+      <div class="panel-body">
+        <table class="data-table">
+          <tr>
+            <th>Time</th>
+            <th>Tokens</th>
+            <th>Speed</th>
+            <th>Status</th>
+          </tr>
+          <tr>
+            <td>00:52</td>
+            <td class="mono">1,247</td>
+            <td class="mono">892 tok/s</td>
+            <td><span class="status-pill ok">✓</span></td>
+          </tr>
+          <tr>
+            <td>00:48</td>
+            <td class="mono">856</td>
+            <td class="mono">834 tok/s</td>
+            <td><span class="status-pill ok">✓</span></td>
+          </tr>
+          <tr>
+            <td>00:45</td>
+            <td class="mono">2,103</td>
+            <td class="mono">811 tok/s</td>
+            <td><span class="status-pill ok">✓</span></td>
+          </tr>
+          <tr>
+            <td>00:41</td>
+            <td class="mono">445</td>
+            <td class="mono">789 tok/s</td>
+            <td><span class="status-pill warn">slow</span></td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- Row 4: Usage heatmap -->
+    <div class="panel span-12">
+      <div class="panel-header">
+        <span class="panel-title">Usage Heatmap (Last 7 Days)</span>
+      </div>
+      <div class="panel-body">
+        <div class="heatmap">
+          <!-- Generate a simple pattern -->
+          <div class="heatmap-cell"></div><div class="heatmap-cell l1"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l1"></div>
+          <div class="heatmap-cell l1"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l1"></div>
+          <div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l1"></div><div class="heatmap-cell"></div>
+          <div class="heatmap-cell l1"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l1"></div>
+          <div class="heatmap-cell"></div><div class="heatmap-cell l1"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l1"></div>
+          <div class="heatmap-cell l1"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell"></div>
+          <div class="heatmap-cell l2"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l4"></div><div class="heatmap-cell l3"></div><div class="heatmap-cell l2"></div><div class="heatmap-cell l1"></div><div class="heatmap-cell l1"></div>
+        </div>
+        <div class="heatmap-labels">
+          <span>Mon</span>
+          <span>Tue</span>
+          <span>Wed</span>
+          <span>Thu</span>
+          <span>Fri</span>
+          <span>Sat</span>
+          <span>Sun</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

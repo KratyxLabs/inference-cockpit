@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inference Cockpit — Design Mockup</title>
+<style>
+:root {
+  /* Precision Instrument palette — cooler, more sophisticated */
+  --surface-0: 10 10 11;
+  --surface-1: 18 18 19;
+  --surface-2: 24 24 26;
+  --surface-3: 32 32 35;
+  --border-subtle: 40 40 44;
+  --border-strong: 56 56 60;
+  
+  --text-primary: 240 240 242;
+  --text-secondary: 160 160 168;
+  --text-tertiary: 110 110 118;
+  
+  --accent-blue: 59 130 246;
+  --accent-green: 52 199 123;
+  --accent-yellow: 255 199 0;
+  --accent-red: 255 99 99;
+  --accent-purple: 175 82 222;
+  
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-sans);
+  background: rgb(var(--surface-0));
+  color: rgb(var(--text-primary));
+  line-height: 1.5;
+}
+
+.container {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 32px;
+}
+
+/* Command Center — sticky header */
+.command-center {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(18, 18, 19, 0.85);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid rgb(var(--border-subtle));
+  padding: 16px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: -24px -32px 24px -32px;
+}
+
+.command-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--accent-green));
+  position: relative;
+}
+
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgb(var(--accent-green));
+  opacity: 0.4;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(1.5); opacity: 0; }
+}
+
+.status-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--accent-green));
+}
+
+.command-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgb(var(--text-tertiary));
+}
+
+.meta-separator {
+  color: rgb(var(--border-strong));
+}
+
+.command-right {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.quick-stats {
+  display: flex;
+  gap: 24px;
+  padding: 0 24px;
+  border-left: 1px solid rgb(var(--border-subtle));
+  border-right: 1px solid rgb(var(--border-subtle));
+}
+
+.quick-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.quick-stat-value {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-stat-label {
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.command-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.action-button {
+  padding: 8px 16px;
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 8px;
+  color: rgb(var(--text-secondary));
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+
+.action-button:hover {
+  background: rgb(var(--surface-3));
+  border-color: rgb(var(--border-strong));
+  color: rgb(var(--text-primary));
+}
+
+/* Navigation */
+.nav-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid rgb(var(--border-subtle));
+}
+
+.nav-tab {
+  padding: 12px 20px;
+  background: none;
+  border: none;
+  color: rgb(var(--text-tertiary));
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+}
+
+.nav-tab:hover {
+  color: rgb(var(--text-secondary));
+}
+
+.nav-tab.active {
+  color: rgb(var(--text-primary));
+  border-bottom-color: rgb(var(--accent-blue));
+}
+
+/* Stat Grid */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+/* Enhanced Stat Tiles */
+.stat-tile {
+  background: linear-gradient(135deg, rgb(var(--surface-2)) 0%, rgb(var(--surface-3)) 100%);
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.2s ease;
+}
+
+.stat-tile:hover {
+  border-color: rgb(var(--border-strong));
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.stat-tile::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgb(var(--accent-blue)), rgb(var(--accent-purple)));
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.stat-tile:hover::before {
+  opacity: 1;
+}
+
+.stat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgb(var(--text-secondary));
+}
+
+.stat-trend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.stat-trend.up {
+  color: rgb(var(--accent-green));
+  background: rgba(52, 199, 123, 0.1);
+}
+
+.stat-trend.down {
+  color: rgb(var(--accent-red));
+  background: rgba(255, 99, 99, 0.1);
+}
+
+.stat-value {
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+
+.stat-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.sparkline {
+  flex: 1;
+  height: 30px;
+  opacity: 0.6;
+}
+
+.stat-context {
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+  white-space: nowrap;
+}
+
+/* Memory Gauge */
+.memory-gauge {
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+}
+
+.gauge-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.gauge-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+}
+
+.gauge-status {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.gauge-status.healthy {
+  color: rgb(var(--accent-green));
+  background: rgba(52, 199, 123, 0.1);
+}
+
+.gauge-track {
+  height: 12px;
+  background: rgb(var(--surface-0));
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.gauge-segments {
+  display: flex;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+
+.gauge-segment {
+  height: 100%;
+}
+
+.gauge-segment.healthy { background: rgba(52, 199, 123, 0.2); }
+.gauge-segment.warning { background: rgba(255, 199, 0, 0.2); }
+.gauge-segment.critical { background: rgba(255, 99, 99, 0.2); }
+
+.gauge-fill {
+  height: 100%;
+  background: linear-gradient(90deg, rgb(var(--accent-green)), rgb(var(--accent-yellow)));
+  border-radius: 6px;
+  position: relative;
+  z-index: 1;
+  transition: width 0.3s ease;
+}
+
+.gauge-markers {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+}
+
+.gauge-stats {
+  display: flex;
+  gap: 24px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgb(var(--border-subtle));
+}
+
+.gauge-stat {
+  display: flex;
+  flex-direction: column;
+}
+
+.gauge-stat-value {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+}
+
+.gauge-stat-label {
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Cards */
+.card {
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+
+.card-header {
+  padding: 16px 20px;
+  background: rgb(var(--surface-3));
+  border-bottom: 1px solid rgb(var(--border-subtle));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.card-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgb(var(--text-secondary));
+}
+
+.card-body {
+  padding: 20px;
+}
+
+/* Section title */
+.section-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: rgb(var(--text-primary));
+  margin-bottom: 20px;
+}
+</style>
+</head>
+<body>
+
+<div class="command-center">
+  <div class="command-left">
+    <div class="status-indicator">
+      <span class="pulse-dot"></span>
+      <span class="status-text">Splash Running</span>
+    </div>
+    <div class="command-meta">
+      <span>PID 77895</span>
+      <span class="meta-separator">•</span>
+      <span>qwen4-splash</span>
+      <span class="meta-separator">•</span>
+      <span>28h 40m uptime</span>
+    </div>
+  </div>
+  
+  <div class="command-right">
+    <div class="quick-stats">
+      <div class="quick-stat">
+        <span class="quick-stat-value">1,221</span>
+        <span class="quick-stat-label">requests</span>
+      </div>
+      <div class="quick-stat">
+        <span class="quick-stat-value">847.3</span>
+        <span class="quick-stat-label">tok/s</span>
+      </div>
+    </div>
+    
+    <div class="command-actions">
+      <button class="action-button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        Restart
+      </button>
+      <button class="action-button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        Unload
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="nav-tabs">
+    <button class="nav-tab active">Dashboard</button>
+    <button class="nav-tab">Logs</button>
+    <button class="nav-tab">Models</button>
+    <button class="nav-tab">Bench</button>
+    <button class="nav-tab">Chat</button>
+    <button class="nav-tab">Settings</button>
+  </div>
+
+  <h1 class="section-title">Live Metrics</h1>
+
+  <div class="stat-grid">
+    <div class="stat-tile">
+      <div class="stat-header">
+        <span class="stat-label">Requests</span>
+        <span class="stat-trend up">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          +12%
+        </span>
+      </div>
+      <div class="stat-value">1,221</div>
+      <div class="stat-footer">
+        <svg class="sparkline" viewBox="0 0 100 30" preserveAspectRatio="none">
+          <polyline points="0,25 10,20 20,22 30,15 40,18 50,10 60,12 70,8 80,10 90,5 100,7" 
+                    fill="none" stroke="rgb(59, 130, 246)" stroke-width="2"/>
+        </svg>
+        <span class="stat-context">last 5 min</span>
+      </div>
+    </div>
+
+    <div class="stat-tile">
+      <div class="stat-header">
+        <span class="stat-label">Prefill Tokens</span>
+        <span class="stat-trend up">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          +8%
+        </span>
+      </div>
+      <div class="stat-value">1.2M</div>
+      <div class="stat-footer">
+        <svg class="sparkline" viewBox="0 0 100 30" preserveAspectRatio="none">
+          <polyline points="0,20 10,18 20,22 30,15 40,12 50,15 60,10 70,8 80,12 90,6 100,8" 
+                    fill="none" stroke="rgb(175, 82, 222)" stroke-width="2"/>
+        </svg>
+        <span class="stat-context">session</span>
+      </div>
+    </div>
+
+    <div class="stat-tile">
+      <div class="stat-header">
+        <span class="stat-label">Cache Efficiency</span>
+        <span class="stat-trend up">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          +3%
+        </span>
+      </div>
+      <div class="stat-value">88.7<span style="font-size:0.5em;color:rgb(var(--text-secondary))">%</span></div>
+      <div class="stat-footer">
+        <svg class="sparkline" viewBox="0 0 100 30" preserveAspectRatio="none">
+          <polyline points="0,15 10,16 20,14 30,15 40,13 50,14 60,12 70,13 80,11 90,12 100,10" 
+                    fill="none" stroke="rgb(52, 199, 123)" stroke-width="2"/>
+        </svg>
+        <span class="stat-context">server-wide</span>
+      </div>
+    </div>
+
+    <div class="stat-tile">
+      <div class="stat-header">
+        <span class="stat-label">Generation Speed</span>
+        <span class="stat-trend down">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/></svg>
+          -2%
+        </span>
+      </div>
+      <div class="stat-value">847.3<span style="font-size:0.5em;color:rgb(var(--text-secondary))"> tok/s</span></div>
+      <div class="stat-footer">
+        <svg class="sparkline" viewBox="0 0 100 30" preserveAspectRatio="none">
+          <polyline points="0,10 10,12 20,11 30,13 40,12 50,14 60,13 70,15 80,14 90,16 100,15" 
+                    fill="none" stroke="rgb(255, 199, 0)" stroke-width="2"/>
+        </svg>
+        <span class="stat-context">rolling avg</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="memory-gauge">
+    <div class="gauge-header">
+      <span class="gauge-label">Memory Pressure</span>
+      <span class="gauge-status healthy">Healthy</span>
+    </div>
+    
+    <div class="gauge-track">
+      <div class="gauge-segments">
+        <div class="gauge-segment healthy" style="width: 70%"></div>
+        <div class="gauge-segment warning" style="width: 20%"></div>
+        <div class="gauge-segment critical" style="width: 10%"></div>
+      </div>
+      <div class="gauge-fill" style="width: 45%"></div>
+    </div>
+    
+    <div class="gauge-markers">
+      <span>0 GB</span>
+      <span>25 GB</span>
+      <span>50 GB</span>
+    </div>
+    
+    <div class="gauge-stats">
+      <div class="gauge-stat">
+        <span class="gauge-stat-value">22.5 GB</span>
+        <span class="gauge-stat-label">Current</span>
+      </div>
+      <div class="gauge-stat">
+        <span class="gauge-stat-value">50.0 GB</span>
+        <span class="gauge-stat-label">Limit</span>
+      </div>
+      <div class="gauge-stat">
+        <span class="gauge-stat-value">27.5 GB</span>
+        <span class="gauge-stat-label">Headroom</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
+      <span class="card-title">Active Models</span>
+    </div>
+    <div class="card-body">
+      <p style="color: rgb(var(--text-tertiary)); text-align: center; padding: 40px 0;">
+        Model details would appear here...
+      </p>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

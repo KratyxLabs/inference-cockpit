@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inference Cockpit — Sidebar Layout Mockup</title>
+<style>
+:root {
+  --surface-0: 10 10 11;
+  --surface-1: 18 18 19;
+  --surface-2: 24 24 26;
+  --surface-3: 32 32 35;
+  --border-subtle: 40 40 44;
+  --border-strong: 56 56 60;
+  
+  --text-primary: 240 240 242;
+  --text-secondary: 160 160 168;
+  --text-tertiary: 110 110 118;
+  
+  --accent-blue: 59 130 246;
+  --accent-green: 52 199 123;
+  --accent-yellow: 255 199 0;
+  --accent-red: 255 99 99;
+  --accent-purple: 175 82 222;
+  
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-sans);
+  background: rgb(var(--surface-0));
+  color: rgb(var(--text-primary));
+  line-height: 1.5;
+  display: flex;
+  min-height: 100vh;
+}
+
+/* Sidebar Navigation */
+.sidebar {
+  width: 240px;
+  background: rgb(var(--surface-1));
+  border-right: 1px solid rgb(var(--border-subtle));
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.sidebar-header {
+  padding: 20px;
+  border-bottom: 1px solid rgb(var(--border-subtle));
+}
+
+.sidebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.sidebar-logo .pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--accent-green));
+  position: relative;
+}
+
+.sidebar-logo .pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgb(var(--accent-green));
+  opacity: 0.4;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(1.5); opacity: 0; }
+}
+
+.sidebar-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: rgb(var(--text-primary));
+}
+
+.sidebar-subtitle {
+  font-size: 11px;
+  color: rgb(var(--text-tertiary));
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.sidebar-nav {
+  flex: 1;
+  padding: 12px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: rgb(var(--text-secondary));
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  margin-bottom: 4px;
+}
+
+.nav-item:hover {
+  background: rgb(var(--surface-2));
+  color: rgb(var(--text-primary));
+}
+
+.nav-item.active {
+  background: rgb(var(--accent-blue));
+  color: white;
+}
+
+.nav-item svg {
+  width: 18px;
+  height: 18px;
+  opacity: 0.7;
+}
+
+.nav-item.active svg {
+  opacity: 1;
+}
+
+.sidebar-footer {
+  padding: 16px 20px;
+  border-top: 1px solid rgb(var(--border-subtle));
+}
+
+.server-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+.status-label {
+  color: rgb(var(--text-tertiary));
+}
+
+.status-value {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+}
+
+/* Main Content */
+.main {
+  flex: 1;
+  margin-left: 240px;
+  padding: 24px 32px;
+}
+
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: rgb(var(--text-primary));
+  margin-bottom: 4px;
+}
+
+.page-description {
+  font-size: 13px;
+  color: rgb(var(--text-tertiary));
+}
+
+/* Dashboard Layout */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 24px;
+  align-items: start;
+}
+
+.main-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sidebar-content {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Stat Cards */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, rgb(var(--surface-2)) 0%, rgb(var(--surface-3)) 100%);
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+  padding: 16px;
+  transition: all 0.2s;
+}
+
+.stat-card:hover {
+  border-color: rgb(var(--border-strong));
+  transform: translateY(-2px);
+}
+
+.stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgb(var(--text-tertiary));
+  margin-bottom: 8px;
+}
+
+.stat-value {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 8px;
+}
+
+.stat-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.stat-trend.up {
+  color: rgb(var(--accent-green));
+  background: rgba(52, 199, 123, 0.1);
+}
+
+.stat-trend.down {
+  color: rgb(var(--accent-red));
+  background: rgba(255, 99, 99, 0.1);
+}
+
+/* Cards */
+.card {
+  background: rgb(var(--surface-2));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.card-header {
+  padding: 14px 18px;
+  background: rgb(var(--surface-3));
+  border-bottom: 1px solid rgb(var(--border-subtle));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgb(var(--text-secondary));
+}
+
+.card-body {
+  padding: 18px;
+}
+
+/* Memory Breakdown */
+.memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.memory-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgb(var(--surface-1));
+  border-radius: 8px;
+  border: 1px solid rgb(var(--border-subtle));
+}
+
+.memory-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--text-primary));
+}
+
+.memory-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--accent-blue));
+}
+
+/* Quick Actions */
+.quick-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.action-btn {
+  padding: 10px 14px;
+  background: rgb(var(--surface-1));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 8px;
+  color: rgb(var(--text-secondary));
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s;
+}
+
+.action-btn:hover {
+  background: rgb(var(--surface-3));
+  border-color: rgb(var(--border-strong));
+  color: rgb(var(--text-primary));
+}
+
+.action-btn.primary {
+  background: rgb(var(--accent-blue));
+  border-color: rgb(var(--accent-blue));
+  color: white;
+}
+
+.action-btn.primary:hover {
+  background: rgb(79, 146, 252);
+}
+
+/* Chart Placeholder */
+.chart-container {
+  height: 200px;
+  background: rgb(var(--surface-1));
+  border: 1px solid rgb(var(--border-subtle));
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--text-tertiary));
+  font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-logo">
+      <span class="pulse-dot"></span>
+      <span class="sidebar-title">Inference Cockpit</span>
+    </div>
+    <div class="sidebar-subtitle">Splash Running</div>
+  </div>
+  
+  <nav class="sidebar-nav">
+    <div class="nav-item active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      Dashboard
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      Logs
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+      Models
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      Bench
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      Chat
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Settings
+    </div>
+  </nav>
+  
+  <div class="sidebar-footer">
+    <div class="server-status">
+      <div class="status-row">
+        <span class="status-label">PID</span>
+        <span class="status-value">77895</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Uptime</span>
+        <span class="status-value">28h 40m</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Memory</span>
+        <span class="status-value">22.5 GB</span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="page-header">
+    <h1 class="page-title">Dashboard</h1>
+    <p class="page-description">Real-time inference metrics and system health</p>
+  </div>
+  
+  <div class="dashboard-grid">
+    <div class="main-content">
+      <div class="stat-row">
+        <div class="stat-card">
+          <div class="stat-label">Requests</div>
+          <div class="stat-value">1,221</div>
+          <span class="stat-trend up">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            +12%
+          </span>
+        </div>
+        
+        <div class="stat-card">
+          <div class="stat-label">Throughput</div>
+          <div class="stat-value">847.3<span style="font-size:0.5em;color:rgb(var(--text-secondary))"> tok/s</span></div>
+          <span class="stat-trend up">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            +8%
+          </span>
+        </div>
+        
+        <div class="stat-card">
+          <div class="stat-label">Cache Hit Rate</div>
+          <div class="stat-value">88.7<span style="font-size:0.5em;color:rgb(var(--text-secondary))">%</span></div>
+          <span class="stat-trend up">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            +3%
+          </span>
+        </div>
+      </div>
+      
+      <div class="card">
+        <div class="card-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span class="card-title">Throughput Over Time</span>
+        </div>
+        <div class="card-body">
+          <div class="chart-container">
+            Real-time throughput chart would render here
+          </div>
+        </div>
+      </div>
+      
+      <div class="card">
+        <div class="card-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/></svg>
+          <span class="card-title">Active Lanes</span>
+        </div>
+        <div class="card-body">
+          <div class="chart-container">
+            Lane activity visualization would render here
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="sidebar-content">
+      <div class="card">
+        <div class="card-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/></svg>
+          <span class="card-title">Memory Breakdown</span>
+        </div>
+        <div class="card-body">
+          <div class="memory-list">
+            <div class="memory-item">
+              <span class="memory-name">Model Weights</span>
+              <span class="memory-value">21.4 GB</span>
+            </div>
+            <div class="memory-item">
+              <span class="memory-name">KV Cache</span>
+              <span class="memory-value">0.4 GB</span>
+            </div>
+            <div class="memory-item">
+              <span class="memory-name">States</span>
+              <span class="memory-value">0.8 GB</span>
+            </div>
+            <div class="memory-item">
+              <span class="memory-name">Runtime</span>
+              <span class="memory-value">0.5 GB</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <div class="card">
+        <div class="card-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span class="card-title">Quick Actions</span>
+        </div>
+        <div class="card-body">
+          <div class="quick-actions">
+            <button class="action-btn primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Run Benchmark
+            </button>
+            <button class="action-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              Restart Server
+            </button>
+            <button class="action-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              Unload Models
+            </button>
+          </div>
+        </div>
+      </div>
+      
+      <div class="card">
+        <div class="card-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span class="card-title">Recent Activity</span>
+        </div>
+        <div class="card-body">
+          <div style="font-size: 12px; color: rgb(var(--text-tertiary)); line-height: 1.8;">
+            <div>• Benchmark completed (205 tok/s)</div>
+            <div>• Server restart (2h ago)</div>
+            <div>• Model loaded: qwen4-splash</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+</body>
+</html>
