@@ -519,7 +519,6 @@ h1 .dot { width: 10px; height: 10px; border-radius: 50% }
   </a>
   <div class="nav-spacer"></div>
   <div class="nav-status" id="nav-status">
-    <span id="nav-last-update" style="font-size:11px;color:rgb(var(--neutral-400))"></span>
     <span id="nav-uptime">—</span>
   </div>
   <button class="theme-toggle" id="theme-toggle" title="Toggle dark mode" aria-label="Toggle dark mode">
@@ -2033,11 +2032,6 @@ async function tick() {
     if (d.models && d.models.length > 0) {
       populateModelSelector(d.models);
     }
-    
-    // Last update timestamp — in nav bar
-    const now = new Date();
-    document.getElementById('nav-last-update').textContent = 
-      `Updated ${now.toLocaleTimeString()}`;
     
     // Stat tiles - matching oMLX serving stats: Requests, Total Prefill Tokens, Cached Tokens, Cache Efficiency
     // Memory gauge: measure against full system RAM (fetched dynamically), but still show the governor limit
