@@ -628,6 +628,8 @@ body.ui-dense .card-body {
   </a>
   <div class="nav-spacer"></div>
   <div class="nav-status" id="nav-status">
+    <span id="nav-version">v0.4.0</span>
+    <span style="margin:0 8px;color:rgb(var(--neutral-300))">•</span>
     <span id="nav-uptime">—</span>
   </div>
   <button class="theme-toggle" id="theme-toggle" title="Toggle dark mode" aria-label="Toggle dark mode">
