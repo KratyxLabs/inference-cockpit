@@ -7,7 +7,7 @@ The dashboard is server-agnostic: all server-specific data collection lives
 behind a provider interface (providers/). Splash is the current provider;
 additional providers (oMLX, vLLM, ...) can be added without touching the UI.
 
-Version: 0.3.2
+Version: 0.4.0
 
 Usage: python3 dashboard.py  (then open http://127.0.0.1:8590)
 """
@@ -17,6 +17,7 @@ from usage_history import get_usage_history
 from request_tracker import get_tracker
 from lane_tracker import get_lane_tracker
 from providers import get_provider
+import settings as cockpit_settings
 from bench_engine import (
     start_benchmark, get_run, get_active_run, VALID_PROMPT_LENGTHS, 
     VALID_BATCH_SIZES, BENCHMARK_CONTEXT_PROFILES
@@ -28,7 +29,9 @@ PORT = int(os.environ.get('DASHBOARD_PORT', os.environ.get('SPLASH_DASHBOARD_POR
 # other inference servers later. The dashboard below never references Splash
 # directly — it only consumes the normalized data dict the provider returns.
 PROVIDER = get_provider()
-UPSTREAM = PROVIDER.upstream
+# Inference server URL: saved in Settings, else SPLASH_UPSTREAM, else :8000.
+# Read PROVIDER.upstream at request time; it changes when Settings are saved.
+PROVIDER.upstream = cockpit_settings.initial_upstream()
 
 
 def get_dashboard_data():
@@ -835,7 +838,7 @@ body.ui-dense .card-body {
 <script>
 // Inject provider info from Python
 const PROVIDER_NAME = "__PROVIDER_NAME__";
-const UPSTREAM_URL = "__UPSTREAM_URL__";
+const UPSTREAM_URL = __UPSTREAM_URL_JSON__;
 
 // Global helper for stat rows (used by Models, Settings views)
 function statRow(label, value) {
@@ -1003,10 +1006,10 @@ function switchView(view) {
             <div class="card-header">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
               <span class="title">Splash Chat</span>
-              <a href="http://127.0.0.1:8000/" target="_blank" style="margin-left:auto;font-size:12px;color:rgb(59, 130, 246);text-decoration:none" title="Open in new tab">↗ Open in new tab</a>
+              <a href="${escapeHtml(UPSTREAM_URL)}/" target="_blank" style="margin-left:auto;font-size:12px;color:rgb(59, 130, 246);text-decoration:none" title="Open in new tab">↗ Open in new tab</a>
             </div>
             <div class="card-body" style="padding:0;flex:1;display:flex;overflow:hidden">
-              <iframe src="http://127.0.0.1:8000/" style="flex:1;border:none;width:100%;height:100%" title="Splash Chat"></iframe>
+              <iframe src="${escapeHtml(UPSTREAM_URL)}/" style="flex:1;border:none;width:100%;height:100%" title="Splash Chat"></iframe>
             </div>
           </div>
         `;
@@ -1172,6 +1175,17 @@ function switchView(view) {
                 <div style="display:flex;flex-direction:column;gap:16px">
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
                     <div>
+                      <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Splash Server URL</div>
+                      <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">Where Splash is listening, e.g. http://127.0.0.1:8001 or just 8001</div>
+                      <div id="settings-upstream-status" style="font-size:12px;margin-top:4px"></div>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center">
+                      <input id="settings-upstream" type="text" class="dash-select" style="min-width:220px;font-family:Monaco,Menlo,monospace" spellcheck="false" onkeydown="if (event.key === 'Enter') saveUpstream()">
+                      <button onclick="saveUpstream()" style="padding:6px 12px;background:rgb(59, 130, 246);border:1px solid rgb(59, 130, 246);border-radius:6px;cursor:pointer;font-size:12px;color:white;font-weight:600">Save</button>
+                    </div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
+                    <div>
                       <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Dashboard Refresh Interval</div>
                       <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">How often the dashboard auto-refreshes data</div>
                     </div>
@@ -1265,7 +1279,7 @@ async function initLogsView() {
     const select = document.getElementById('log-file-select');
     if (select && data.files) {
       select.innerHTML = data.files.map(f => 
-        `<option value="${f}" ${f === 'splash-prod-serve.log' ? 'selected' : ''}>${f}</option>`
+        `<option value="${escapeHtml(f)}" ${f === 'splash-prod-serve.log' ? 'selected' : ''}>${escapeHtml(f)}</option>`
       ).join('');
     }
   } catch (e) {
@@ -1323,7 +1337,10 @@ async function loadLogs() {
       return;
     }
     
-    // Parse and render log lines as table rows
+    // Parse and render log lines as table rows. Parsed entries are kept in
+    // window._logEntries and rows reference them by index, so log text never
+    // ends up inside an inline event handler.
+    window._logEntries = [];
     const html = data.lines.map(line => {
       const trimmed = line.trim();
       
@@ -1375,8 +1392,9 @@ async function loadLogs() {
         levelColor = 'rgb(100, 100, 100)'; // darker gray
       }
       
+      const idx = window._logEntries.push({time, levelText, module, message}) - 1;
       return `
-        <tr style="border-bottom:1px solid rgb(35, 35, 35);cursor:pointer" onclick="showLogDetail(this, '${escapeHtml(time)}', '${escapeHtml(levelText)}', '${escapeHtml(module)}', \`${escapeHtml(message).replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">
+        <tr style="border-bottom:1px solid rgb(35, 35, 35);cursor:pointer" data-log-idx="${idx}" onclick="showLogEntry(this)">
           <td style="padding:6px 12px;color:rgb(150, 150, 150);white-space:nowrap">${escapeHtml(time)}</td>
           <td style="padding:6px 12px;color:${levelColor};font-weight:600;white-space:nowrap">${escapeHtml(levelText)}</td>
           <td style="padding:6px 12px;color:rgb(180, 180, 180);white-space:nowrap">${escapeHtml(module)}</td>
@@ -1407,8 +1425,13 @@ async function loadLogs() {
 
 function escapeHtml(text) {
   const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  div.textContent = text == null ? '' : String(text);
+  return div.innerHTML.split('"').join('&quot;').split("'").join('&#39;');
+}
+
+function showLogEntry(row) {
+  const e = (window._logEntries || [])[Number(row.dataset.logIdx)];
+  if (e) showLogDetail(row, e.time, e.levelText, e.module, e.message);
 }
 
 function showLogDetail(row, time, level, module, message) {
@@ -1780,7 +1803,7 @@ async function initBenchView() {
     const contextSelect = document.getElementById('bench-context');
     if (contextSelect) {
       contextSelect.innerHTML = config.context_profiles.map(p => 
-        `<option value="${p.id}">${p.label}</option>`
+        `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`
       ).join('');
     }
   } catch (e) {
@@ -2030,7 +2053,40 @@ function renderSummary(singleResults, batchResults) {
 }
 
 // Settings view functions
+async function saveUpstream() {
+  const input = document.getElementById('settings-upstream');
+  const status = document.getElementById('settings-upstream-status');
+  if (!input || !status) return;
+  status.style.color = 'rgb(var(--neutral-500))';
+  status.textContent = 'Saving…';
+  try {
+    const resp = await fetch('/api/settings', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({upstream: input.value}),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+    input.value = data.upstream;
+    if (data.reachable === false) {
+      status.style.color = 'rgb(234, 179, 8)';
+      status.textContent = 'Saved, but Splash is not answering at ' + data.upstream + ' yet. Reloading…';
+    } else {
+      status.style.color = 'rgb(34, 197, 94)';
+      status.textContent = 'Saved. Connected to ' + data.upstream + '. Reloading…';
+    }
+    // Reload so the chat view and every panel pick up the new server.
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    status.style.color = 'rgb(239, 68, 68)';
+    status.textContent = 'Not saved: ' + e.message;
+  }
+}
+
 function loadSettingsView() {
+  const upstreamInput = document.getElementById('settings-upstream');
+  if (upstreamInput) upstreamInput.value = UPSTREAM_URL;
+
   // Load saved settings from localStorage
   const refreshSelect = document.getElementById('settings-refresh');
   const themeSelect = document.getElementById('settings-theme');
@@ -2152,7 +2208,7 @@ async function restartServer() {
   btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Restarting…';
   
   try {
-    const resp = await fetch('/api/server/restart');
+    const resp = await fetch('/api/server/restart', {method: 'POST'});
     const data = await resp.json();
     
     if (data.success) {
@@ -2184,7 +2240,7 @@ async function unloadModels() {
   btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> Unloading…';
   
   try {
-    const resp = await fetch('/api/server/unload');
+    const resp = await fetch('/api/server/unload', {method: 'POST'});
     const data = await resp.json();
     
     if (data.success) {
@@ -2602,7 +2658,7 @@ async function tick() {
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <div style="display:flex;align-items:center;gap:8px">
               ${statusIndicator}
-              <span style="font-size:14px;font-weight:600;color:rgb(var(--neutral-900))">${m.id}</span>
+              <span style="font-size:14px;font-weight:600;color:rgb(var(--neutral-900))">${escapeHtml(m.id)}</span>
             </div>
             <span style="font-size:12px;color:rgb(var(--neutral-500))">${statusText}</span>
           </div>
@@ -2831,7 +2887,7 @@ async function tick() {
     ];
     const endpointsHtml = endpoints.map(e => `
       <div class="row">
-        <span class="k"><code style="font-size:12px;background:rgb(var(--neutral-100));padding:2px 6px;border-radius:4px">${e.method} ${e.path}</code></span>
+        <span class="k"><code style="font-size:12px;background:rgb(var(--neutral-100));padding:2px 6px;border-radius:4px">${escapeHtml(e.method)} ${escapeHtml(e.path)}</code></span>
         <span class="v muted" style="font-size:12px;font-weight:400">${e.desc}</span>
       </div>
     `).join('');
@@ -2847,7 +2903,7 @@ async function tick() {
     ];
     const versionsHtml = versions.map(v => `
       <div class="row">
-        <span class="k">${v.name}</span>
+        <span class="k">${escapeHtml(v.name)}</span>
         <span class="v" ${v.alignRight ? 'style="text-align:right"' : ''}>${v.version}</span>
       </div>
     `).join('');
@@ -2883,7 +2939,7 @@ async function tick() {
       const current = Array.from(periodSelectEl.options).map(o => o.value).join(',');
       if (desired !== current) {
         periodSelectEl.innerHTML = PERIOD_OPTIONS.map(p =>
-          `<option value="${p.id}">${p.label}</option>`).join('');
+          `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`).join('');
       }
       periodSelectEl.value = window.usagePeriod || 'today';
     }
@@ -2893,7 +2949,7 @@ async function tick() {
       const current = Array.from(usageModelEl.options).map(o => o.value).join(',');
       if (desired !== current) {
         usageModelEl.innerHTML = '<option value="">All Models</option>' +
-          d.models.map(m => `<option value="${m.id}">${m.id}</option>`).join('');
+          d.models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)}</option>`).join('');
       }
       // Preserve selection if still valid
       if (window.usageModel && d.models.some(m => m.id === window.usageModel)) {
@@ -3049,11 +3105,54 @@ setInterval(tick, 2000);
 </body>
 </html>"""
 
+ALLOWED_HOSTS = {f'127.0.0.1:{PORT}', f'localhost:{PORT}', f'[::1]:{PORT}'}
+ALLOWED_ORIGINS = {f'http://{h}' for h in ALLOWED_HOSTS}
+MAX_BODY_BYTES = 16 * 1024 * 1024  # chat requests can carry long contexts
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass  # Suppress request logging
-    
+
+    def _deny(self, code, message):
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps({'error': message}).encode())
+        return False
+
+    def _request_allowed(self):
+        """Reject requests that did not come from the dashboard itself.
+
+        - Host must be this dashboard's loopback address, which defeats DNS
+          rebinding (an attacker's domain re-pointed at 127.0.0.1).
+        - API calls from a browser must be same-origin: a foreign Origin or a
+          cross-site Sec-Fetch-Site is refused, so other webpages cannot drive
+          the dashboard (stop Splash, run benchmarks, use the model).
+          Non-browser clients such as curl send neither header and pass.
+        """
+        if self.headers.get('Host', '') not in ALLOWED_HOSTS:
+            return self._deny(403, 'Forbidden host')
+        if self.path.startswith('/api/'):
+            origin = self.headers.get('Origin')
+            if origin is not None and origin not in ALLOWED_ORIGINS:
+                return self._deny(403, 'Cross-origin request refused')
+            site = self.headers.get('Sec-Fetch-Site')
+            if site is not None and site not in ('same-origin', 'none'):
+                return self._deny(403, 'Cross-site request refused')
+        return True
+
     def do_POST(self):
+        if not self._request_allowed():
+            return
+        try:
+            content_length = int(self.headers.get('Content-Length', 0) or 0)
+        except ValueError:
+            return self._deny(400, 'Bad Content-Length')
+        if content_length < 0 or content_length > MAX_BODY_BYTES:
+            return self._deny(413, 'Request body too large')
+        if self.path == '/api/settings':
+            return self._save_settings(self.rfile.read(content_length))
         if self.path == '/api/clear-stats':
             # Clear usage history
             from usage_history import get_usage_history
@@ -3076,6 +3175,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     if pl not in VALID_PROMPT_LENGTHS:
                         raise ValueError(f"Invalid prompt length {pl}")
                 
+                gen_len = config.get('generation_length', 128)
+                if not isinstance(gen_len, int) or not 1 <= gen_len <= 8192:
+                    raise ValueError(f"Invalid generation length {gen_len}")
+
                 # Validate batch sizes
                 batch_sizes = config.get('batch_sizes', [])
                 for bs in batch_sizes:
@@ -3085,7 +3188,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 # Get the actual model name from the provider
                 data = PROVIDER.collect()
                 model_name = data.get('model', 'default')
-                bench_id = start_benchmark(config, UPSTREAM, model=model_name)
+                bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
                 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
@@ -3107,7 +3210,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 import urllib.error
                 
                 req = urllib.request.Request(
-                    'http://127.0.0.1:8000/v1/chat/completions',
+                    f'{PROVIDER.upstream}/v1/chat/completions',
                     data=post_data,
                     headers={'Content-Type': 'application/json'},
                     method='POST'
@@ -3118,7 +3221,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
-                self.send_header('Access-Control-Allow-Origin', '*')
                 self.end_headers()
                 self.wfile.write(response_data)
             except urllib.error.URLError as e:
@@ -3131,15 +3233,88 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
                 self.wfile.write(json.dumps({'error': {'message': str(e)}}).encode())
+        elif self.path == '/api/server/restart':
+            # Restart Splash via launchctl
+            try:
+                import subprocess
+                result = subprocess.run(
+                    ['launchctl', 'kickstart', '-k', f'gui/{os.getuid()}/com.vicstudio.splash'],
+                    capture_output=True, text=True, timeout=10
+                )
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    'success': result.returncode == 0,
+                    'message': 'Server restart initiated' if result.returncode == 0 else result.stderr
+                }).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path == '/api/server/unload':
+            # Unload models by killing the Splash process (idle-release will handle it)
+            try:
+                import subprocess
+                # Get PID from status endpoint
+                import urllib.request
+                with urllib.request.urlopen(f'{PROVIDER.upstream}/status', timeout=5) as r:
+                    status = json.loads(r.read())
+                pid = status.get('instance', {}).get('pid')
+                if not pid:
+                    raise ValueError('Could not determine server PID')
+                
+                # Kill the process gracefully
+                result = subprocess.run(['kill', str(pid)], capture_output=True, text=True, timeout=5)
+                
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    'success': result.returncode == 0,
+                    'message': 'Server process terminated' if result.returncode == 0 else result.stderr
+                }).encode())
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
         else:
             self.send_error(404)
     
+    def _send_json(self, code, obj):
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(obj).encode())
+
+    def _save_settings(self, body):
+        try:
+            payload = json.loads(body or b'{}')
+            upstream = cockpit_settings.save_upstream(payload.get('upstream'))
+        except (ValueError, AttributeError) as e:
+            return self._send_json(400, {'error': str(e)})
+        except OSError as e:
+            return self._send_json(500, {'error': f'Could not save settings: {e}'})
+        if upstream != PROVIDER.upstream:
+            PROVIDER.upstream = upstream
+            if hasattr(PROVIDER, '_speed_samples'):
+                PROVIDER._speed_samples.clear()  # averages from the old server
+        reachable = PROVIDER.healthcheck()
+        return self._send_json(200, {'upstream': upstream, 'reachable': reachable})
+
     def do_GET(self):
+        if not self._request_allowed():
+            return
+        if self.path == '/api/settings':
+            return self._send_json(200, {'upstream': PROVIDER.upstream})
+        if self.path in ('/api/server/restart', '/api/server/unload'):
+            return self._deny(405, 'Use POST')
         if self.path == '/api/data':
             data = get_dashboard_data()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             self.wfile.write(json.dumps(data).encode())
         elif self.path == '/api/system-memory':
@@ -3228,7 +3403,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
                 self.wfile.write(json.dumps({'error': str(e)}).encode())
-        elif self.path.startswith('/api/logs'):
+        elif self.path.startswith('/api/logs?') or self.path == '/api/logs':
             # Parse query parameters
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(self.path)
@@ -3238,9 +3413,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             lines = int(params.get('lines', ['100'])[0])
             level = params.get('level', ['all'])[0]
             
-            log_path = os.path.expanduser(f'~/.omlx/staging/{log_file}')
+            log_dir = os.path.expanduser('~/.omlx/staging')
+            log_path = os.path.join(log_dir, log_file)
             
             try:
+                # Only a bare *.log filename inside the staging dir: no paths, no traversal
+                if os.path.basename(log_file) != log_file or not log_file.endswith('.log') or log_file.startswith('.'):
+                    raise FileNotFoundError(f'Log file not allowed: {log_file}')
                 if not os.path.exists(log_path):
                     raise FileNotFoundError(f'Log file not found: {log_path}')
                 
@@ -3265,7 +3444,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
-                self.send_header('Access-Control-Allow-Origin', '*')
                 self.end_headers()
                 self.wfile.write(json.dumps({
                     'file': log_file,
@@ -3290,56 +3468,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
-                self.send_header('Access-Control-Allow-Origin', '*')
                 self.end_headers()
                 self.wfile.write(json.dumps({'files': log_files}).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
-        elif self.path == '/api/server/restart':
-            # Restart Splash via launchctl
-            try:
-                import subprocess
-                result = subprocess.run(
-                    ['launchctl', 'kickstart', '-k', f'gui/{os.getuid()}/com.vicstudio.splash'],
-                    capture_output=True, text=True, timeout=10
-                )
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    'success': result.returncode == 0,
-                    'message': 'Server restart initiated' if result.returncode == 0 else result.stderr
-                }).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
-        elif self.path == '/api/server/unload':
-            # Unload models by killing the Splash process (idle-release will handle it)
-            try:
-                import subprocess
-                # Get PID from status endpoint
-                import urllib.request
-                with urllib.request.urlopen(f'{UPSTREAM}/status', timeout=5) as r:
-                    status = json.loads(r.read())
-                pid = status.get('instance', {}).get('pid')
-                if not pid:
-                    raise ValueError('Could not determine server PID')
-                
-                # Kill the process gracefully
-                result = subprocess.run(['kill', str(pid)], capture_output=True, text=True, timeout=5)
-                
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    'success': result.returncode == 0,
-                    'message': 'Server process terminated' if result.returncode == 0 else result.stderr
-                }).encode())
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json')
@@ -3396,13 +3526,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Raw model status from provider
             try:
                 import urllib.request
-                url = f'{UPSTREAM}/status'
+                url = f'{PROVIDER.upstream}/status'
                 with urllib.request.urlopen(url, timeout=5) as r:
                     status = json.loads(r.read())
                 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
-                self.send_header('Access-Control-Allow-Origin', '*')
                 self.end_headers()
                 self.wfile.write(json.dumps(status).encode())
             except Exception as e:
@@ -3415,7 +3544,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
             # Replace placeholders with actual provider info
-            html = PAGE.replace('__PROVIDER_NAME__', PROVIDER.name).replace('__UPSTREAM_URL__', UPSTREAM)
+            html = PAGE.replace('__PROVIDER_NAME__', PROVIDER.name).replace('__UPSTREAM_URL_JSON__', json.dumps(PROVIDER.upstream))
             self.wfile.write(html.encode())
         else:
             self.send_response(404)
@@ -3424,7 +3553,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer(('127.0.0.1', PORT), DashboardHandler)
     print(f"Inference Cockpit on http://127.0.0.1:{PORT}")
-    print(f"Provider: {PROVIDER.name}  Upstream: {UPSTREAM}")
+    print(f"Provider: {PROVIDER.name}  Upstream: {PROVIDER.upstream}")
     print("Press Ctrl+C to stop")
     try:
         server.serve_forever()

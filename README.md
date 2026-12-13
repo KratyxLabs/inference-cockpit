@@ -54,10 +54,28 @@ SPLASH_UPSTREAM=http://192.168.1.50:8000 python3 dashboard.py
 
 ## Configuration
 
+The Splash server URL can be changed in the dashboard under **Settings →
+Splash Server URL** (a full URL like `http://127.0.0.1:8001`, or just a port
+like `8001`). It is saved to `~/.omlx/staging/cockpit-settings.json` and used
+by every panel, the benchmarks and the Chat view.
+
 | Env var | Default | Meaning |
 |---|---|---|
-| `SPLASH_UPSTREAM` | `http://127.0.0.1:8000` | Base URL of the inference server |
+| `SPLASH_UPSTREAM` | `http://127.0.0.1:8000` | Starting server URL, used when none is saved in Settings |
 | `DASHBOARD_PORT` | `8590` | Port the dashboard listens on |
+
+## Security
+
+The dashboard listens on `127.0.0.1` only and has no login, so it guards
+against other webpages in your browser reaching it:
+
+- Requests must use the dashboard's own host (`127.0.0.1`/`localhost`), which
+  blocks DNS-rebinding attacks.
+- API calls from a browser must come from the dashboard's own page; requests
+  sent by other sites are refused (403). `curl` and scripts are unaffected.
+- No API response allows cross-origin reads (no wildcard CORS).
+- The Logs view serves only `*.log` files from `~/.omlx/staging/` by bare name.
+- Server actions (restart, unload) require `POST`.
 
 ## Usage history & persistence
 
