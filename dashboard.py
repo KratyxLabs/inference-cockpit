@@ -7,7 +7,7 @@ The dashboard is server-agnostic: all server-specific data collection lives
 behind a provider interface (providers/). Splash is the current provider;
 additional providers (oMLX, vLLM, ...) can be added without touching the UI.
 
-Version: 0.4.0
+Version: 0.4.1
 
 Usage: python3 dashboard.py  (then open http://127.0.0.1:8590)
 """
@@ -628,7 +628,7 @@ body.ui-dense .card-body {
   </a>
   <div class="nav-spacer"></div>
   <div class="nav-status" id="nav-status">
-    <span id="nav-version">v0.4.0</span>
+    <span id="nav-version">v0.4.1</span>
     <span style="margin:0 8px;color:rgb(var(--neutral-300))">•</span>
     <span id="nav-uptime">—</span>
   </div>
