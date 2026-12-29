@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Slow clients reading error responses no longer hold shared dashboard locks. Settings, benchmark and chat uploads that end before their declared length are rejected, even if the bytes received are valid JSON.
+
 ## 0.9.0
 
 - Added an optional Python wheel and `inference-cockpit` command with bundled views and benchmark corpora. Direct checkout startup still works. No runtime dependencies or data migration.

@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.9.0
+# Inference Cockpit · v0.9.1
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -75,7 +75,7 @@ From the directory containing the wheel, use a dedicated virtual environment:
 
 ```bash
 python3 -m venv ~/.venvs/inference-cockpit
-~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.9.0-py3-none-any.whl
+~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.9.1-py3-none-any.whl
 ~/.venvs/inference-cockpit/bin/inference-cockpit
 ```
 
@@ -159,7 +159,7 @@ already installed. Build in a clean checkout, not a directory with extra Python 
 
 ```bash
 python3 -m pip wheel --no-index --no-deps --no-build-isolation -w dist .
-python3 tests/wheel_smoke.py dist/inference_cockpit-0.9.0-py3-none-any.whl
+python3 tests/wheel_smoke.py dist/inference_cockpit-0.9.1-py3-none-any.whl
 ```
 
 The smoke test installs into a temporary venv with its own home, state and

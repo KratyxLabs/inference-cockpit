@@ -123,7 +123,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.9.0'
+__version__ = '0.9.1'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -3274,12 +3274,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._deny(403, 'Cross-site request refused')
         return True
 
+    _STALE = (409, {'error': 'Server changed. Reload before retrying.'})
+
     def _endpoint_changed(self):
         # Caller holds storage_lock or collector.lock, both required for a switch.
-        if getattr(self, '_target', None) not in (None, (PROVIDER.upstream, endpoint_epoch)):
-            self._deny(409, 'Server changed. Reload before retrying.')
-            return True
-        return False
+        return getattr(self, '_target', None) not in (None, (PROVIDER.upstream, endpoint_epoch))
+
+    def _start_run(self, config):
+        # Return response data only: never write a client socket while locked.
+        with bench_lock, collector.lock:
+            if self._endpoint_changed():
+                return self._STALE
+            if get_active_run():
+                return 409, {'error': 'Another benchmark is active'}
+            data = collector.snapshot()[1]
+            if not data.get('ready') or not data.get('model'):
+                return 503, {'error': 'Model is not ready'}
+            model_name = data['model']
+            bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
+            try:
+                storage.archive.watch(get_run(bench_id), model_name)
+            except Exception:
+                return 500, {'bench_id': bench_id, 'error': 'Benchmark started but archive tracking failed'}
+            return 200, {'bench_id': bench_id}
 
     def do_POST(self):
         if not self._request_allowed():
@@ -3292,24 +3309,39 @@ class DashboardHandler(BaseHTTPRequestHandler):
             upstream = PROVIDER.upstream
             browser = 'Origin' in self.headers or 'Sec-Fetch-Site' in self.headers
             self._target = (upstream, self.headers.get('X-Cockpit-Epoch', None if browser else endpoint_epoch))
-            if self._endpoint_changed():
-                return
-            if required and required not in PROVIDER.capabilities(READ_ONLY):
-                return self._deny(403, 'Action unavailable for this provider')
+            stale = self._endpoint_changed()
+            unavailable = required and required not in PROVIDER.capabilities(READ_ONLY)
+        if stale:
+            return self._send_json(*self._STALE)
+        if unavailable:
+            return self._deny(403, 'Action unavailable for this provider')
         try:
             content_length = int(self.headers.get('Content-Length', 0) or 0)
         except ValueError:
             return self._deny(400, 'Bad Content-Length')
         if content_length < 0 or content_length > MAX_BODY_BYTES:
             return self._deny(413, 'Request body too large')
+        if self.path == '/api/bench/run' and not 0 < content_length <= 65536:
+            return self._deny(400, 'Invalid benchmark body length')
+        if self.path in ('/api/settings', '/api/bench/run', '/api/chat'):
+            # Never hold shared locks during uploads or accept a truncated JSON prefix.
+            try:
+                body = self.rfile.read(content_length)
+            except OSError:
+                self.close_connection = True
+                return
+            if len(body) != content_length:
+                return self._deny(400, 'Incomplete request body')
         if self.path == '/api/settings':
-            return self._save_settings(self.rfile.read(content_length))
+            return self._save_settings(body)
         if self.path == '/api/clear-stats':
             with collector.lock:
-                if self._endpoint_changed():
-                    return
-                storage.usage.clear_session()
-                collector.refresh()
+                stale = self._endpoint_changed()
+                if not stale:
+                    storage.usage.clear_session()
+                    collector.refresh()
+            if stale:
+                return self._send_json(*self._STALE)
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -3317,46 +3349,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif self.path == '/api/bench/run':
             # Start a benchmark run
             try:
-                if not 0 < content_length <= 65536:
-                    return self._deny(400, 'Invalid benchmark body length')
-                config = validate(json.loads(self.rfile.read(content_length)))
+                config = validate(json.loads(body))
             except (ValueError, RecursionError) as exc:
                 return self._deny(400, str(exc))
             try:
-                with bench_lock, collector.lock:
-                    if self._endpoint_changed():
-                        return
-                    if get_active_run():
-                        return self._deny(409, 'Another benchmark is active')
-                    data = collector.snapshot()[1]
-                    if not data.get('ready') or not data.get('model'):
-                        return self._deny(503, 'Model is not ready')
-                    model_name = data['model']
-                    bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
-                    try:
-                        storage.archive.watch(get_run(bench_id), model_name)
-                    except Exception:
-                        return self._send_json(500, {'bench_id': bench_id,
-                            'error': 'Benchmark started but archive tracking failed'})
+                result = self._start_run(config)
             except Exception:
                 return self._deny(500, 'Could not start benchmark')
-            return self._send_json(200, {'bench_id': bench_id})
+            return self._send_json(*result)
         elif self.path == '/api/chat':
             # Proxy chat requests to Splash server
+            with storage_lock:
+                stale = self._endpoint_changed()
+            if stale:
+                return self._send_json(*self._STALE)
             try:
-                content_length = int(self.headers.get('Content-Length', 0))
-                post_data = self.rfile.read(content_length)
-                with storage_lock:
-                    if self._endpoint_changed():
-                        return
-                
                 # Forward to Splash API
                 import urllib.request
                 import urllib.error
                 
                 req = urllib.request.Request(
                     f'{upstream}/v1/chat/completions',
-                    data=post_data,
+                    data=body,
                     headers={'Content-Type': 'application/json'},
                     method='POST'
                 )
@@ -3435,18 +3449,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode())
 
     def _save_settings(self, body):
-        global storage, endpoint_epoch
         try:
             payload = json.loads(body or b'{}')
             upstream = cockpit_settings.normalize_upstream(payload.get('upstream'))
         except (ValueError, AttributeError) as e:
             return self._send_json(400, {'error': str(e)})
+        return self._send_json(*self._apply_settings(upstream))
+
+    def _apply_settings(self, upstream):
+        global storage, endpoint_epoch
+        # Switching requires all three locks in this order. Return before socket I/O.
         with bench_lock, collector.lock, storage_lock:
             if self._endpoint_changed():
-                return
+                return self._STALE
             changing = upstream != PROVIDER.upstream
             if changing and get_active_run():
-                return self._send_json(409, {'error': 'Wait for the active benchmark to finish'})
+                return 409, {'error': 'Wait for the active benchmark to finish'}
             candidate = None
             try:
                 if changing:
@@ -3455,7 +3473,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except Exception:
                 if candidate:
                     candidate.store.close()
-                return self._send_json(500, {'error': 'Could not prepare endpoint storage or save settings'})
+                return 500, {'error': 'Could not prepare endpoint storage or save settings'}
             if changing:
                 previous, storage = storage, candidate
                 PROVIDER.upstream = upstream
@@ -3466,7 +3484,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 collector.invalidate(upstream)
                 previous.store.close()
         reachable = bool(PROVIDER._fetch_json(upstream + '/status'))
-        return self._send_json(200, {'upstream': upstream, 'reachable': reachable})
+        return 200, {'upstream': upstream, 'reachable': reachable}
 
     def do_GET(self):
         if not self._request_allowed():
