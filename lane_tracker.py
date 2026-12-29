@@ -8,6 +8,10 @@ import threading
 from collections import defaultdict
 
 class LaneTracker:
+    # Completed lanes stay visible this long (brief "Done" flash) before removal.
+    # Their slot is freed IMMEDIATELY on completion — retention is display-only.
+    COMPLETED_RETENTION_S = 2.5
+
     def __init__(self, log_path, baseline_tok_s=350, max_lanes=8):
         self.log_path = log_path
         self.baseline_tok_s = baseline_tok_s  # Dynamic baseline from Splash metrics
@@ -49,27 +53,39 @@ class LaneTracker:
                 }
             return
         
-        # Done line: "Done · request 445 · input 376,870 · cached 376,800 · output 137 · TTFT 0.1s · 239.4 tok/s · 4.1 tok/cycle"
+        # Terminal line (Done or Cancelled — same shape):
+        # "Done · request 445 · input 376,870 · cached 376,800 · output 137 · TTFT 0.1s · 239.4 tok/s · 4.1 tok/cycle"
+        # "Cancelled · request 251 · input 86,120 · cached 86,048 · output 47 · tools 20·3673a775 · TTFT 0.0s · 182.2 tok/s · 2.5 tok/cycle"
+        # NOTE: output counts >= 1000 are comma-formatted ("output 2,048") — the
+        # capture must accept commas or those Done lines silently fail to match
+        # and the lane sticks as "decoding" until the 30s stale net fires.
         done_match = re.search(
-            r'Done · request (\d+) ·.*?output (\d+) ·.*?([\d.]+) tok/s',
+            r'(?:Done|Cancelled) · request (\d+) ·.*?output ([\d,]+) ·.*?([\d.]+) tok/s',
             line
         )
         if done_match:
             req_id = int(done_match.group(1))
-            output_tokens = int(done_match.group(2))
+            output_tokens = int(done_match.group(2).replace(',', ''))
             actual_tok_s = float(done_match.group(3))
+            cancelled = 'Cancelled' in line
             
             with self.lock:
                 if req_id in self.active_lanes:
                     self.active_lanes[req_id]['status'] = 'completed'
                     self.active_lanes[req_id]['completed_at'] = time.time()
-                    # Don't free slot yet - keep it assigned until lane is removed after 5s
+                    # Free the slot IMMEDIATELY: the request is terminal, so its
+                    # KV slot is released. The old behavior kept the slot assigned
+                    # during the display retention, which blocked new requests
+                    # from picking it up — under back-to-back load they piled up
+                    # with slot=None and the lane count exceeded max_lanes.
+                    self._free_slot(req_id)
                 
                 # Add to recent completed
                 self.recent_completed.append({
                     'id': req_id,
                     'output_tokens': output_tokens,
                     'tok_s': actual_tok_s,
+                    'cancelled': cancelled,
                     'completed_at': time.time(),
                 })
                 if len(self.recent_completed) > 10:
@@ -93,26 +109,17 @@ class LaneTracker:
             now = time.time()
             result = []
             
-            # Remove completed lanes older than 5 seconds
+            # Remove completed lanes after the short display retention
+            # (their slot was already freed when the terminal log line arrived)
             completed_ids = [req_id for req_id, lane in self.active_lanes.items()
                            if lane.get('status') == 'completed' 
-                           and now - lane.get('completed_at', now) > 5]
+                           and now - lane.get('completed_at', now) > self.COMPLETED_RETENTION_S]
             for req_id in completed_ids:
-                self._free_slot(req_id)
+                self._free_slot(req_id)  # idempotent safety
                 del self.active_lanes[req_id]
             
-            # Remove completed lanes if their slot is being reused by a new request
-            # (This happens when a serialized task picks up the next request immediately)
-            slots_in_use = set(self.slot_assignments.values())
-            completed_slots = [req_id for req_id, lane in self.active_lanes.items()
-                             if lane.get('status') == 'completed'
-                             and lane.get('slot') in slots_in_use
-                             and req_id not in slots_in_use]  # req_id is not in current slot_assignments
-            for req_id in completed_slots:
-                self._free_slot(req_id)
-                del self.active_lanes[req_id]
-            
-            # Safety net: clean up stale lanes (older than 30 seconds)
+            # Safety net: clean up stale lanes (older than 30 seconds) whose
+            # terminal line was missed (log rotation, parse mismatch, etc.)
             stale_threshold = 30
             stale_ids = [req_id for req_id, lane in self.active_lanes.items() 
                         if lane.get('status') != 'completed'

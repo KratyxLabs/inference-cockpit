@@ -2631,7 +2631,10 @@ async function tick() {
     const activeRequests = d.active_requests || [];
     // Use lane tracker's active lanes for status (Splash's active_request_count is unreliable)
     const activeLanes = d.active_lanes || [];
-    const activeCount = activeLanes.length;  // Use actual lane count from tracker
+    // Count only lanes actually doing work — completed lanes linger briefly
+    // (short "Done" flash) and were inflating the "N/8" indicator past max.
+    const liveLanes = activeLanes.filter(l => l.status !== 'completed');
+    const activeCount = liveLanes.length;
     const maxLanes = d.max_concurrent_requests || 8;
     const maxContext = d.max_context || 0;
     const kvCapacityTokens = d.kv_capacity_tokens || 0;
@@ -2732,6 +2735,9 @@ async function tick() {
       
       // Show active lanes attached to this model (from lane tracker)
       const activeLanes = d.active_lanes || [];
+      // Live = actually working. Completed lanes are kept briefly for the
+      // "Done" flash but must not drive the throughput readout or per-lane math.
+      const liveLanes = activeLanes.filter(l => l.status !== 'completed');
       const batchTotal = d.batch_total_tps || 0;
       const batchWidth = d.batch_width || 0;
       
@@ -2751,7 +2757,9 @@ async function tick() {
           const isCompleted = lane.status === 'completed';
           const statusColor = isCompleted ? '#6b7280' : (lane.status === 'decoding' ? '#22c55e' : '#3b82f6');
           const statusText = isCompleted ? 'Done' : (lane.status === 'decoding' ? 'Decoding' : 'Prefill');
-          const laneLabel = lane.slot ? `Lane ${lane.slot}` : `Req ${lane.id}`;
+          // Completed lanes show "Req N" — their slot may already be reused by
+          // a new request, so "Lane N" would briefly show a duplicate number.
+          const laneLabel = (!isCompleted && lane.slot) ? `Lane ${lane.slot}` : `Req ${lane.id}`;
           
           html += `
             <div style="
@@ -2793,18 +2801,18 @@ async function tick() {
       html += `<div style="font-size:10px;color:rgb(var(--neutral-500));text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">Throughput</div>`;
       
       // Fixed layout: always show the same structure, just update numbers
-      // When no active lanes, show dash instead of last known total
-      const hasActiveLanes = activeLanes.length > 0;
+      // When no live lanes, show dash instead of last known total
+      const hasActiveLanes = liveLanes.length > 0;
       const displayTotal = hasActiveLanes && batchTotal > 0 ? batchTotal.toFixed(0) : '—';
       
       html += `<div style="font-size:18px;font-weight:700;color:rgb(var(--neutral-700));min-height:22px">${displayTotal}</div>`;
       html += `<div style="font-size:11px;color:rgb(var(--neutral-500));min-height:14px">tok/s</div>`;
       
       // Per-lane line (only visible when multiple lanes)
-      if (hasActiveLanes && batchTotal > 0 && activeLanes.length > 1) {
-        const perLane = batchTotal / activeLanes.length;
+      if (hasActiveLanes && batchTotal > 0 && liveLanes.length > 1) {
+        const perLane = batchTotal / liveLanes.length;
         html += `<div style="font-size:12px;color:rgb(var(--neutral-600));margin-top:4px;min-height:16px">~${perLane.toFixed(0)} tok/s per lane</div>`;
-      } else if (hasActiveLanes && batchTotal > 0 && activeLanes.length === 1) {
+      } else if (hasActiveLanes && batchTotal > 0 && liveLanes.length === 1) {
         html += `<div style="font-size:12px;color:rgb(var(--neutral-400));margin-top:4px;min-height:16px">single lane</div>`;
       } else {
         html += `<div style="font-size:12px;color:rgb(var(--neutral-400));margin-top:4px;min-height:16px">—</div>`;
