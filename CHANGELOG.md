@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- Improve keyboard navigation and narrow layouts, handle browsers disconnecting mid-response, and verify offline installs and both color themes.
+
 ## 0.13.0
 
 - Detect the configured engine and model inventory. Restrict execution to confirmed Splash endpoints and distinguish inventory from telemetry.

@@ -38,8 +38,10 @@ const graphite = (() => {
     el('trends').hidden = page!=='trends';
     if (page==='trends') trends.mount(el('trends')); else trends.hide();
     document.body.dataset.page = page;
+    const fromDrawer=shell.classList.contains('open');
     menu(false);
     put('title',pages[page][0]);
+    if (fromDrawer) el('title').focus({preventScroll:true});
     el('nav').querySelectorAll('button').forEach(b => {
       if (b.dataset.page===page) b.setAttribute('aria-current','page');
       else b.removeAttribute('aria-current');
@@ -189,7 +191,14 @@ const graphite = (() => {
   });
   window.addEventListener('hashchange',()=>{if(active()) navigate(location.hash.slice(1),false);});
   el('menu').onclick=()=>menu(true);
-  el('scrim').onclick=()=>menu(false);
+  el('scrim').onclick=()=>{menu(false);el('menu').focus();};
+  el('side').addEventListener('keydown',event=>{
+    if(event.key!=='Tab'||!shell.classList.contains('open')) return;
+    const items=[...el('side').querySelectorAll('button:enabled,select:enabled')].filter(e=>e.getClientRects().length);
+    if(event.target===(event.shiftKey?items[0]:items.at(-1))) {
+      event.preventDefault(); (event.shiftKey?items.at(-1):items[0]).focus();
+    }
+  });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&shell.classList.contains('open')){menu(false);el('menu').focus();}});
   el('filter').onchange=list;
   el('window').onchange=plot;

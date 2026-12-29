@@ -145,4 +145,6 @@
   .ui-graphite .card-header{flex-wrap:wrap}
 }
 @media(max-width:800px){#g-grid{grid-template-columns:1fr;gap:12px;margin:12px 0}#g-health.g-panel{height:auto}#g-health .g-flex{height:40px}#g-metrics{grid-template-columns:1fr 1fr;row-gap:14px}#g-metrics div:nth-child(3){border:0}#g-run{grid-template-columns:1fr;gap:10px}#g-table tr>:is(:nth-child(2),:nth-child(3),:nth-child(4)){display:none}#g-model span{display:none}#graphite header{gap:10px}#graphite h1{font-size:21px}}
+.ui-graphite :focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#g-memory>div,#g-title,#g-status,#g-servers article{min-width:0;overflow-wrap:anywhere}
 @media(max-width:580px){.ui-graphite{--gutter:12px}.g-panel{padding:16px 14px}#graphite header{height:72px}#graphite #g-model{display:none}#graphite h1{font-size:18px}#graphite h2{font-size:16px}#g-status{font-size:12px}#g-metrics,#g-metrics div>span:first-child{font-size:13px}#g-lanes{gap:6px}#g-lanes>div{padding:0 6px;font-size:12px}#g-table :is(th,td){font-size:12px;padding:14px 3px}#g-table tr>:nth-child(5){display:none}#graphite select{padding:8px 4px;font-size:12px}#g-plot{height:208px}#g-grid section:first-child{height:auto}#g-list{margin-top:18px}#g-list button{min-height:32px}}

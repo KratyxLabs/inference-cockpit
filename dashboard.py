@@ -126,7 +126,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.13.0'
+__version__ = '0.14.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -3371,10 +3371,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_error(404)
     
     def _send_json(self, code, obj):
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json')
-        self.end_headers()
-        self.wfile.write(json.dumps(obj).encode())
+        payload = json.dumps(obj).encode()
+        try:
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def _save_settings(self, body):
         try:

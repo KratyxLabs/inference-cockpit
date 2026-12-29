@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.13.0
+# Inference Cockpit · v0.14.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -89,7 +89,7 @@ From the directory containing the wheel, use a dedicated virtual environment:
 
 ```bash
 python3 -m venv ~/.venvs/inference-cockpit
-~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.13.0-py3-none-any.whl
+~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.14.0-py3-none-any.whl
 ~/.venvs/inference-cockpit/bin/inference-cockpit
 ```
 
@@ -99,14 +99,25 @@ Installation does not register a background service or start an inference server
 To uninstall, use `~/.venvs/inference-cockpit/bin/python -m pip uninstall inference-cockpit`.
 This leaves settings and history intact.
 
+### First-run checks
+
+Open **Servers** to verify the primary address, detected provider and permitted
+operations. With no inference server, host memory still works. A dash means no
+measurement, not zero. For an inventory-only connection, use **Models** rather
+than expecting generation rates. Hermes and request logs are optional.
+
+Graphite is the default layout. On small screens, open Navigation with Enter,
+use Tab to move between controls, and Escape to close it. Selecting a destination
+moves keyboard focus to its heading. Layout and color choices persist per browser.
+
 ## Configuration
 
 Client sockets time out after 15 seconds of inactivity during a read or write.
 This is not a total request deadline. Live telemetry stays connected between
 samples; event stream writes retain their separate 10-second timeout.
 
-The Splash server URL can be changed in the dashboard under **Settings →
-Splash Server URL** (a full URL like `http://127.0.0.1:8001`, or just a port
+The inference server URL can be changed in the dashboard under **Settings →
+Inference server URL** (a full URL like `http://127.0.0.1:8001`, or just a port
 like `8001`). It is saved to `cockpit-settings.json` in the state directory and used
 by every panel, the benchmarks and the Chat view.
 
@@ -185,7 +196,7 @@ already installed. Build in a clean checkout, not a directory with extra Python 
 
 ```bash
 python3 -m pip wheel --no-index --no-deps --no-build-isolation -w dist .
-python3 tests/wheel_smoke.py dist/inference_cockpit-0.13.0-py3-none-any.whl
+python3 tests/wheel_smoke.py dist/inference_cockpit-0.14.0-py3-none-any.whl
 ```
 
 The smoke test installs into a temporary venv with its own home, state and

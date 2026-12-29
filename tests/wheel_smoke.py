@@ -24,7 +24,8 @@ def check(tmp, artifact=None):
                  ROOT / 'setup.cfg', ROOT / 'pyproject.toml']:
         if path.exists():
             shutil.copy(path, src)
-    env = dict(os.environ, HOME=str(tmp), PYTHONPATH='', COCKPIT_READ_ONLY='1',
+    clean_env = {k:v for k,v in os.environ.items() if not k.startswith(('COCKPIT_', 'SPLASH_', 'HERMES_'))}
+    env = dict(clean_env, HOME=str(tmp), PYTHONPATH='', COCKPIT_READ_ONLY='1',
                COCKPIT_DATA_DIR=str(tmp / 'db'), SPLASH_UPSTREAM='http://127.0.0.1:1',
                PIP_NO_INDEX='1', PIP_DISABLE_PIP_VERSION_CHECK='1')
 
@@ -69,6 +70,13 @@ def check(tmp, artifact=None):
         assert 'v' + VERSION in page and 'g-menu' in page and 'const readOnly = true' in page
         with urlopen(base + '/api/settings', timeout=2) as response:
             assert json.load(response)['upstream'] == env['SPLASH_UPSTREAM']
+        with urlopen(base + '/api/data', timeout=8) as response:
+            snapshot = json.load(response)
+            assert snapshot['capabilities'] == ['inventory'] and not snapshot['ready'], snapshot
+        with urlopen(base + '/api/system-memory', timeout=5) as response:
+            assert json.load(response)['scope'] == 'dashboard host'
+        assert 'id="g-memory"' in page and 'const memoryPanel' in page
+        assert '__GRAPHITE-LEGACY_CSS__' not in page
         print('PASS:', wheel.name, 'isolated install, corpora, dashboard and settings')
     finally:
         proc.terminate()

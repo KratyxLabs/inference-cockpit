@@ -10,6 +10,14 @@ from providers.splash_provider import SplashProvider
 
 
 class SlowClientTests(unittest.TestCase):
+    def test_disconnected_browser_does_not_raise_during_json_write(self):
+        handler = app.DashboardHandler.__new__(app.DashboardHandler)
+        handler.request_version = 'HTTP/1.1'
+        handler.requestline = 'GET /api/data HTTP/1.1'
+        handler.wfile = BytesIO()
+        with patch.object(handler.wfile, 'write', side_effect=BrokenPipeError):
+            handler._send_json(200, {'ok': True})
+
     def test_short_upload_never_reaches_mutation(self):
         provider = SplashProvider(app.cockpit_settings.DEFAULT_UPSTREAM)
         provider.verified_url = provider.upstream

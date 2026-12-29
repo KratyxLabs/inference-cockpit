@@ -7,21 +7,32 @@ VERSION = Path(__file__).resolve().parents[1].joinpath('README.md').read_text().
 VIEWS = 'history details models settings logs trends bench servers agents overview'.split()
 
 
-def check(browser, width, height):
+def check(browser, width, height, palette='dark'):
     page = browser.new_page(viewport=dict(width=width, height=height))
     page.set_default_timeout(5000)
+    page.add_init_script(f"if(!localStorage.getItem('theme')) localStorage.setItem('theme','{palette}')")
     errors = []
     page.on('pageerror', lambda err: errors.append(str(err)))
     page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
     page.goto('http://127.0.0.1:8590/', wait_until='domcontentloaded')
     page.wait_for_selector('body.ui-graphite')
     menu = page.locator('#g-menu')
+    expect(page.locator('html')).to_have_attribute('data-theme', palette)
+    expect(menu).to_have_attribute('aria-controls','g-side')
+    if menu.is_visible():
+        menu.press('Enter')
+        expect(page.locator('#g-nav [aria-current]')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(menu).to_be_focused()
     for view in VIEWS:
         if menu.is_visible():
             menu.click()
         expect(page.locator('#g-side small')).to_have_text(VERSION)
         page.locator(f'#g-nav [data-page="{view}"]').click()
         expect(page.locator('body')).to_have_attribute('data-page', view)
+        expect(page.locator('#g-nav [aria-current]')).to_have_attribute('data-page',view)
+        if menu.is_visible():
+            expect(page.locator('#g-title')).to_be_focused()
         page.wait_for_timeout(600)  # SSE stays open; allow resize callbacks to settle.
         overflow = page.evaluate('''() => [document.documentElement,...document.querySelectorAll('main,section,.card,button,input,select')]
             .filter(e=>e.clientWidth && (e===document.documentElement ? e.scrollWidth>innerWidth :
@@ -67,7 +78,7 @@ def check(browser, width, height):
         if layout != 'graphite':
             expect(page.locator('#nav-version')).to_have_text(VERSION)
     page.close()
-    print(width, VERSION, VIEWS, errors, flush=True)
+    print(width, palette, VERSION, VIEWS, errors, flush=True)
     assert not errors, errors
 
 
@@ -76,6 +87,7 @@ if __name__ == '__main__':
         chromium = pw.chromium.launch()
         try:
             for size in [(1440, 920), (390, 844)]:
-                check(chromium, *size)
+                for palette in ('dark','light'):
+                    check(chromium, *size, palette)
         finally:
             chromium.close()
