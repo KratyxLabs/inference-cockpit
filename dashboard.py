@@ -2810,7 +2810,12 @@ async function tick() {
       
       // Per-lane line (only visible when multiple lanes)
       if (hasActiveLanes && batchTotal > 0 && liveLanes.length > 1) {
-        const perLane = batchTotal / liveLanes.length;
+        // Divide by lanes ACTUALLY decoding (batch_width = scheduler.decoding) —
+        // some live lanes may still be prefilling and generating no tokens.
+        // Dividing by all live lanes understated per-lane speed during wave
+        // transitions (stale residual rate ÷ a prefilling wave = tiny numbers).
+        const decodeCount = (d.batch_width > 0) ? d.batch_width : liveLanes.length;
+        const perLane = batchTotal / decodeCount;
         html += `<div style="font-size:12px;color:rgb(var(--neutral-600));margin-top:4px;min-height:16px">~${perLane.toFixed(0)} tok/s per lane</div>`;
       } else if (hasActiveLanes && batchTotal > 0 && liveLanes.length === 1) {
         html += `<div style="font-size:12px;color:rgb(var(--neutral-400));margin-top:4px;min-height:16px">single lane</div>`;

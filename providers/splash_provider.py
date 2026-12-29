@@ -255,39 +255,55 @@ class SplashProvider(InferenceServerProvider):
 
         # Current decode throughput (for the Active Models card + lane baseline).
         # Splash's /status exposes NO live "current_decode_batch" object — only
-        # cumulative counters (decode_output_tokens / decode_wall_ms). Derive the
-        # live rate from the delta of decode_output_tokens between collect()
-        # calls (dashboard polls ~2s), smoothed over a short window. Returns 0
-        # when idle; the UI gates display on active lanes anyway.
+        # cumulative counters. Derive the rate from deltas between collect()
+        # calls (dashboard polls ~2s): Δdecode_output_tokens over Δdecode_wall_ms
+        # — i.e. measured against ACTUAL decode time, so idle/prefill gaps
+        # between polls are excluded at the source (no dilution, no guessing).
+        # Samples are smoothed over a ~10s window. Returns 0 when nothing is
+        # in the decode phase; the UI gates display on active lanes anyway.
         metrics = status.get('metrics', {})
         decode_tokens = metrics.get('decode_output_tokens', 0)
+        decode_wall_ms = metrics.get('decode_wall_ms', 0)
         now = time.time()
-        if self._last_decode_sample is not None:
-            prev_t, prev_tokens = self._last_decode_sample
-            dt = now - prev_t
+        first_sample = self._last_decode_sample is None
+        if not first_sample:
+            prev_t, prev_tokens, prev_wall = self._last_decode_sample
             d_tokens = decode_tokens - prev_tokens
-            if d_tokens < 0:
+            d_wall_s = (decode_wall_ms - prev_wall) / 1000.0
+            if d_tokens < 0 or d_wall_s < 0:
                 # Counter reset (server restart) — drop stale samples
                 self._decode_rate_window.clear()
-            elif dt > 0:
-                self._decode_rate_window.append((now, dt, d_tokens))
-        self._last_decode_sample = (now, decode_tokens)
-        # Keep only the last ~10s of samples to dampen jitter
+            elif d_wall_s > 0 and d_tokens > 0:
+                self._decode_rate_window.append((now, d_wall_s, d_tokens))
+        self._last_decode_sample = (now, decode_tokens, decode_wall_ms)
+        # Keep only the last ~5s of samples: enough to dampen jitter, short
+        # enough that a wave transition doesn't mix the old wave's rate with
+        # the new wave's decode count (overshoot artifact).
         self._decode_rate_window = deque(
-            ((t, dt, tk) for t, dt, tk in self._decode_rate_window if t >= now - 10),
-            maxlen=16)
+            ((t, w, k) for t, w, k in self._decode_rate_window if t >= now - 5),
+            maxlen=8)
         if self._decode_rate_window:
-            win_dt = sum(dt for _, dt, _ in self._decode_rate_window)
-            win_tk = sum(tk for _, _, tk in self._decode_rate_window)
-            live_tps = win_tk / win_dt if win_dt > 0 else 0
-        else:
+            win_wall = sum(w for _, w, _ in self._decode_rate_window)
+            win_toks = sum(k for _, _, k in self._decode_rate_window)
+            live_tps = win_toks / win_wall if win_wall > 0 else 0
+        elif first_sample:
             # First sample since dashboard start: no delta yet — use the
             # cumulative decode average as a provisional value.
             live_tps = metrics.get('decode_tokens_per_second', 0)
+        else:
+            # No measurable decode activity in the window
+            live_tps = 0
+        # Nothing in the decode phase right now → no current decode throughput,
+        # regardless of what the window remembers. Prefill generates no decode
+        # tokens; a stale rate shown there divided by the new wave's lane count
+        # is what produced "21 tok/s per lane" style artifacts.
+        decode_count = int(scheduler.get('decoding', 0) or 0)
+        if decode_count == 0:
+            live_tps = 0
         data['_current_batch_tps'] = live_tps
         # Current decode batch width: requests in the decode phase are the only
         # live width signal /status exposes (decode_batches_by_width is history).
-        data['_current_batch_width'] = max(1, int(scheduler.get('decoding', 0) or 0))
+        data['_current_batch_width'] = max(1, decode_count)
 
         # Loop health
         loop = status.get('loop', {})
