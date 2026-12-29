@@ -7,16 +7,22 @@ The dashboard is server-agnostic: all server-specific data collection lives
 behind a provider interface (providers/). Splash is the current provider;
 additional providers (oMLX, vLLM, ...) can be added without touching the UI.
 
-Version: 0.4.2
 
 Usage: python3 dashboard.py  (then open http://127.0.0.1:8590)
 """
+from pathlib import Path
+import threading
+from urllib.parse import urlsplit, parse_qs as query_params
+from collector import Collector
+from archive import Archive, validate
+from agent_usage import summarize
+from telemetry import Store
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from usage_history import get_usage_history
 from request_tracker import get_tracker
-from lane_tracker import get_lane_tracker
 from providers import get_provider
+from providers.ollama_provider import OllamaProvider
 import settings as cockpit_settings
 from bench_engine import (
     start_benchmark, get_run, get_active_run, VALID_PROMPT_LENGTHS, 
@@ -28,6 +34,7 @@ PORT = int(os.environ.get('DASHBOARD_PORT', os.environ.get('SPLASH_DASHBOARD_POR
 # The active provider. Splash for now; swap here (or via config) to support
 # other inference servers later. The dashboard below never references Splash
 # directly — it only consumes the normalized data dict the provider returns.
+READ_ONLY = os.environ.get('COCKPIT_READ_ONLY', '0') == '1'
 PROVIDER = get_provider()
 # Inference server URL: saved in Settings, else SPLASH_UPSTREAM, else :8000.
 # Read PROVIDER.upstream at request time; it changes when Settings are saved.
@@ -54,6 +61,7 @@ def get_dashboard_data():
         prompt_tokens=token_metrics.get('prompt_tokens', 0),
         output_tokens=token_metrics.get('output_tokens', 0),
         cached_tokens=token_metrics.get('cached_tokens', 0),
+        model=data.get('model'), source=PROVIDER.upstream,
     )
     data['usage_session'] = usage.get_session_stats()
     data['usage_alltime'] = usage.get_alltime_stats()
@@ -69,21 +77,25 @@ def get_dashboard_data():
         'session': usage.get_session_stats(),
     }
     data['usage_heatmap'] = usage.get_hourly_heatmap(days=7)
+    data['usage_models'] = usage.by_model()
 
-    # Active requests (live progress)
-    tracker = get_tracker()
-    data['active_requests'] = tracker.get_active_requests()
-    data['recent_completed'] = tracker.get_recent_completed(limit=10)
-
-    # Per-lane tracking (from serve log parsing)
-    lane_tracker = get_lane_tracker()
+    # Never attribute the local serve log to a different endpoint.
+    local = urlsplit(PROVIDER.upstream)
+    tracker = get_tracker() if local.hostname in ('127.0.0.1','localhost','::1') and local.port == 8000 else None
     batch_width = data.get('_current_batch_width', 1)
     batch_tps = data.get('_current_batch_tps', 0)
-    if batch_tps > 0 and batch_width > 0:
-        # Per-lane speed = batch speed / batch width (updated every engine cycle)
-        lane_tracker.baseline_tok_s = batch_tps / batch_width
-    data['active_lanes'] = lane_tracker.get_active_lanes()
-    data['recent_lane_completed'] = lane_tracker.get_recent_completed(limit=10)
+    data.update(active_requests=[], recent_completed=[], active_lanes=[], recent_lane_completed=[])
+    if tracker:
+        with tracker.lock:
+            tracker.max_lanes = data.get('max_concurrent_requests') or 8
+            tracker.baseline_tok_s = batch_tps / batch_width if batch_width else 0
+            tracker.reconcile(data.get('requests_active'))
+            data['active_requests'] = tracker.get_active_requests()
+            data['recent_completed'] = tracker.get_recent_completed(limit=50)
+            data['active_lanes'] = tracker.get_active_lanes()
+            data['recent_lane_completed'] = [dict(id=r['id'], output_tokens=r['output_tokens'],
+                tok_s=r['tok_s'], completed_at=r['end_time'], cancelled=r['status']=='cancelled')
+                for r in data['recent_completed'][-10:]]
     data['batch_total_tps'] = batch_tps
     data['batch_width'] = batch_width
 
@@ -93,6 +105,8 @@ def get_dashboard_data():
 
     return data
 
+
+__version__ = '0.5.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -593,6 +607,10 @@ body.ui-dense .card-header {
 body.ui-dense .card-body {
   padding: 16px;
 }
+.read-only :is(#restart-btn,#unload-btn,#clear-btn,#bench-run-btn,[data-view="chat"],[data-page="chat"],#settings-upstream,[onclick="saveUpstream()"] ){display:none!important}
+__GRAPHITE_CSS__
+__TRENDS_CSS__
+__LAB_CSS__
 </style>
 </head>
 <body class="bg-grain">
@@ -628,7 +646,7 @@ body.ui-dense .card-body {
   </a>
   <div class="nav-spacer"></div>
   <div class="nav-status" id="nav-status">
-    <span id="nav-version">v0.4.2</span>
+    <span id="nav-version">v__COCKPIT_VERSION__</span>
     <span style="margin:0 8px;color:rgb(var(--neutral-300))">•</span>
     <span id="nav-uptime">—</span>
   </div>
@@ -637,11 +655,12 @@ body.ui-dense .card-body {
     <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
   </button>
   <select id="ui-theme-select" class="dash-select" title="Select UI layout" style="margin-left:8px">
+    <option value="graphite">Graphite</option>
     <option value="omlx-mod">oMLX Mod</option>
     <option value="dense">Dense Data</option>
   </select>
 </nav>
-
+__GRAPHITE_HTML__
 <div class="container">
 <div id="dashboard-content">
 
@@ -731,7 +750,7 @@ body.ui-dense .card-body {
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
     <span class="title">Active Models</span>
   </div>
-  <div class="card-body" style="display:grid;grid-template-columns:1fr 280px;gap:24px;align-items:start">
+  <div class="card-body model-layout" style="display:grid;grid-template-columns:1fr 280px;gap:24px;align-items:start">
     
 <!-- Left column: Memory gauge + models -->
 <div>
@@ -775,7 +794,7 @@ body.ui-dense .card-body {
 </div>
 
 <!-- Usage History -->
-<div class="card">
+<div class="card g-history">
   <div class="card-header">
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
     <span class="title">Usage History</span>
@@ -841,6 +860,7 @@ body.ui-dense .card-body {
 // Inject provider info from Python
 const PROVIDER_NAME = "__PROVIDER_NAME__";
 const UPSTREAM_URL = __UPSTREAM_URL_JSON__;
+const readOnly = __READ_ONLY__;
 
 // Global helper for stat rows (used by Models, Settings views)
 function statRow(label, value) {
@@ -872,6 +892,11 @@ window.currentView = 'dashboard';
 
 // Handle navigation clicks
 function initNavigation() {
+  if (readOnly) {
+    document.body.classList.add('read-only');
+    document.querySelector('.nav-brand').append(' · Read only');
+    document.querySelector('.g-brand').textContent='Cockpit · Read only';
+  }
   const navItems = document.querySelectorAll('.top-nav .nav-item');
   navItems.forEach(item => {
     item.addEventListener('click', (e) => {
@@ -883,6 +908,7 @@ function initNavigation() {
 }
 
 function switchView(view) {
+  if (readOnly && view==='chat') return;
   window.currentView = view;
   
   // Update active nav item
@@ -1051,6 +1077,8 @@ function switchView(view) {
                 <span class="title">Benchmark Configuration</span>
               </div>
               <div class="card-body">
+                <div class="lab-line" id="lab-presets"><label>Trials <select id="lab-trials" class="dash-select"><option>1</option><option>3</option><option>5</option></select></label></div>
+                <p>Repeated trials report medians. Presets change settings without starting a run. Batch tests use the shortest selected prompt. Wall speed counts output tokens over the full elapsed time. Decode estimate uses the shorter window after the last first token and can overstate throughput.</p>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:16px;margin-bottom:16px">
                   <div>
                     <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Prompt Lengths</label>
@@ -1119,7 +1147,8 @@ function switchView(view) {
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TG Length</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TTFT (ms)</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TPOT (ms)</th>
-                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Gen tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Wall tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Decode tok/s</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">PP tok/s</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">E2E (s)</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Total tok/s</th>
@@ -1141,7 +1170,11 @@ function switchView(view) {
                     <tr style="border-bottom:2px solid rgb(var(--neutral-200));text-align:left">
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Batch Size</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">PP tok/s</th>
-                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">TG tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Wall tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Per request tok/s</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Scaling</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Latency range (s)</th>
+                      <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Decode est. tok/s</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Avg TTFT (ms)</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">E2E (s)</th>
                       <th style="padding:8px 12px;font-weight:600;color:rgb(var(--neutral-600))">Total tok/s</th>
@@ -1161,9 +1194,9 @@ function switchView(view) {
                 <div id="bench-summary"></div>
               </div>
             </div>
+            <section class="card" id="lab-history"></section>
           </div>
         `;
-        initBenchView();
       } else if (view === 'settings') {
         // Settings view — preferences + system info
         viewEl.innerHTML = `
@@ -1192,8 +1225,8 @@ function switchView(view) {
                       <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">How often the dashboard auto-refreshes data</div>
                     </div>
                     <select id="settings-refresh" class="dash-select" onchange="saveSettings()">
-                      <option value="2000">2 seconds</option>
-                      <option value="5000" selected>5 seconds</option>
+                      <option value="2000" selected>2 seconds</option>
+                      <option value="5000">5 seconds</option>
                       <option value="10000">10 seconds</option>
                       <option value="30000">30 seconds</option>
                       <option value="60000">60 seconds</option>
@@ -1264,9 +1297,16 @@ function switchView(view) {
       // Initialize settings view if it's the settings view
       if (view === 'settings') {
         loadSettingsView();
+        monitorView.configure();
       }
     }
     viewEl.style.display = 'block';
+    if (view === 'bench') {
+      if (!document.querySelector('#lab-presets button')) {
+        initBenchView();
+        lab.mount();
+      } else lab.load();
+    }
   }
 }
 
@@ -1356,12 +1396,12 @@ async function loadLogs() {
       let message = trimmed;
       
       // Try common patterns
-      const timeMatch = trimmed.match(/^(\d{2}:\d{2}:\d{2})/);
+      const timeMatch = trimmed.match(/^(\\d{2}:\\d{2}:\\d{2})/);
       if (timeMatch) {
         time = timeMatch[1];
         message = trimmed.substring(time.length).trim();
       } else {
-        const isoTimeMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})/);
+        const isoTimeMatch = trimmed.match(/^(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2})/);
         if (isoTimeMatch) {
           time = isoTimeMatch[1].split(' ')[1]; // Just the time part
           message = trimmed.substring(isoTimeMatch[0].length).trim();
@@ -1369,14 +1409,14 @@ async function loadLogs() {
       }
       
       // Try to extract level
-      const levelMatch = message.match(/^(TRACE|DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+/i);
+      const levelMatch = message.match(/^(TRACE|DEBUG|INFO|WARNING|ERROR|CRITICAL)\\s+/i);
       if (levelMatch) {
         levelText = levelMatch[1].toUpperCase();
         message = message.substring(levelMatch[0].length).trim();
       }
       
       // Try to extract module (format: module.name:)
-      const moduleMatch = message.match(/^([\w.]+):\s*/);
+      const moduleMatch = message.match(/^([\\w.]+):\\s*/);
       if (moduleMatch) {
         module = moduleMatch[1];
         message = message.substring(moduleMatch[0].length).trim();
@@ -1804,9 +1844,11 @@ async function initBenchView() {
     // Set context profile options
     const contextSelect = document.getElementById('bench-context');
     if (contextSelect) {
+      const profile = contextSelect.value;
       contextSelect.innerHTML = config.context_profiles.map(p => 
         `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`
       ).join('');
+      if (profile) contextSelect.value = profile;
     }
   } catch (e) {
     console.error('Failed to load bench config:', e);
@@ -1846,6 +1888,7 @@ async function startBench() {
   const config = {
     prompt_lengths: Array.from(benchSelectedLengths).sort((a, b) => a - b),
     generation_length: parseInt(document.getElementById('bench-gen-length').value),
+    trials: Number(document.getElementById('lab-trials').value),
     batch_sizes: Array.from(benchSelectedBatchSizes).sort((a, b) => a - b),
     context_profile: document.getElementById('bench-context').value,
     warmup_mode: document.getElementById('bench-warmup').value,
@@ -1925,6 +1968,7 @@ function pollBenchStatus(benchId) {
         clearInterval(benchPollInterval);
         benchPollInterval = null;
         renderSummary(status.results, status.batch_results);
+        lab.load();
         resetBenchUI();
       } else if (status.status === 'error') {
         clearInterval(benchPollInterval);
@@ -1959,7 +2003,7 @@ function renderSingleResults(results) {
     if (r.error) {
       return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
         <td style="padding:8px 12px">PP${r.prompt_length}</td>
-        <td colspan="7" style="padding:8px 12px;color:rgb(239, 68, 68)">Error: ${escapeHtml(r.error)}</td>
+        <td colspan="8" style="padding:8px 12px;color:rgb(239, 68, 68)">Error: ${escapeHtml(r.error)}</td>
       </tr>`;
     }
     
@@ -1968,6 +2012,7 @@ function renderSingleResults(results) {
       <td style="padding:8px 12px">${r.generation_length}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.ttft_ms ? r.ttft_ms.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.tpot_ms ? r.tpot_ms.toFixed(2) : '—'}</td>
+      <td style="padding:8px 12px;font-weight:600">${lab.fmt(r.wall_tps)}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(34, 197, 94)">${r.gen_tps ? r.gen_tps.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(59, 130, 246)">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.e2e_latency_s ? r.e2e_latency_s.toFixed(3) : '—'}</td>
@@ -1988,14 +2033,18 @@ function renderBatchResults(results) {
     if (r.error) {
       return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
         <td style="padding:8px 12px">Batch ${r.batch_size}</td>
-        <td colspan="5" style="padding:8px 12px;color:rgb(239, 68, 68)">Error: ${escapeHtml(r.error)}</td>
+        <td colspan="9" style="padding:8px 12px;color:rgb(239, 68, 68)">Error: ${escapeHtml(r.error)}</td>
       </tr>`;
     }
     
     return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
       <td style="padding:8px 12px;font-weight:600">${r.batch_size}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(59, 130, 246)">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
-      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(34, 197, 94)">${r.tg_tps ? r.tg_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-weight:600">${lab.fmt(r.wall_tps)}</td>
+      <td style="padding:8px 12px">${lab.fmt(r.per_request_tps)}</td>
+      <td style="padding:8px 12px">${r.scaling?lab.fmt(r.scaling,2)+'×':'—'}</td>
+      <td style="padding:8px 12px">${lab.fmt(r.min_latency_s,3)} – ${lab.fmt(r.max_latency_s,3)}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:inherit">${r.tg_tps ? r.tg_tps.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.avg_ttft_ms ? r.avg_ttft_ms.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.e2e_latency_s ? r.e2e_latency_s.toFixed(3) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.total_throughput ? r.total_throughput.toFixed(1) : '—'}</td>
@@ -2037,14 +2086,14 @@ function renderSummary(singleResults, batchResults) {
   }
   
   // Batch throughput summary
-  const validBatchResults = batchResults.filter(r => !r.error && r.tg_tps);
+  const validBatchResults = batchResults.filter(r => !r.error && r.wall_tps);
   if (validBatchResults.length > 0) {
-    const bestBatch = Math.max(...validBatchResults.map(r => r.tg_tps));
-    const bestBatchSize = validBatchResults.find(r => r.tg_tps === bestBatch)?.batch_size;
+    const bestBatch = Math.max(...validBatchResults.map(r => r.wall_tps));
+    const bestBatchSize = validBatchResults.find(r => r.wall_tps === bestBatch)?.batch_size;
     
     html += `
       <div style="padding:16px;background:rgb(var(--neutral-50));border-radius:8px;grid-column:1 / -1">
-        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Best Batch Throughput</div>
+        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:8px">Best batch · wall throughput</div>
         <div style="font-size:24px;font-weight:600;color:rgb(34, 197, 94)">${bestBatch.toFixed(1)} <span style="font-size:14px;color:rgb(var(--neutral-500))">tok/s at batch size ${bestBatchSize}</span></div>
       </div>
     `;
@@ -2118,6 +2167,7 @@ function saveSettings() {
   
   if (refreshSelect) {
     localStorage.setItem('dashboardRefreshInterval', refreshSelect.value);
+    scheduleRefresh();
   }
   if (themeSelect) {
     localStorage.setItem('theme', themeSelect.value);
@@ -2308,8 +2358,8 @@ function initUIThemeSelector() {
   const selector = document.getElementById('ui-theme-select');
   if (!selector) return;
   
-  // Load saved UI theme or default to omlx-mod
-  const savedUITheme = localStorage.getItem('uiTheme') || 'omlx-mod';
+  // Preserve explicit layout preferences; new browsers start in Graphite.
+  const savedUITheme = localStorage.getItem('uiTheme') || 'graphite';
   selector.value = savedUITheme;
   applyUITheme(savedUITheme);
   
@@ -2322,10 +2372,11 @@ function initUIThemeSelector() {
 
 function applyUITheme(theme) {
   // Remove all existing theme classes
-  document.body.classList.remove('ui-omlx-mod', 'ui-dense');
+  document.body.classList.remove('ui-omlx-mod', 'ui-dense', 'ui-graphite');
   
   // Add the selected theme class
   document.body.classList.add('ui-' + theme);
+  graphite.layout();
 }
 
 document.addEventListener('DOMContentLoaded', initUIThemeSelector);
@@ -2431,12 +2482,13 @@ function copyText(text, btn) {
   }
 }
 
-async function tick() {
+async function tick(snapshot) {
+  let respReceived = false;
   try {
     updateScopeButtons();
-    const resp = await fetch('/api/data');
-    const d = await resp.json();
-    
+    const d = snapshot || await (await fetch('/api/data')).json();
+    graphite.render(d.error ? null : d);
+    respReceived = true;
     if (d.error) {
       document.getElementById('server-status-text').textContent = d.error;
       document.getElementById('server-status-dot').style.background = 'rgb(239, 68, 68)';
@@ -2460,7 +2512,7 @@ async function tick() {
     
     // Populate model selector
     if (d.models && d.models.length > 0) {
-      populateModelSelector(d.models);
+      populateModelSelector(d.usage_models || []);
     }
     
     // Stat tiles - matching oMLX serving stats: Requests, Total Prefill Tokens, Cached Tokens, Cache Efficiency
@@ -2474,7 +2526,8 @@ async function tick() {
     // d.requests_completed / tm.* because those are Splash's CUMULATIVE
     // since-server-start counters — mixing them in made the tiles "jump" between
     // the small session number and the large cumulative number (looked like a reset).
-    const usageStats = window.usageScope === 'alltime' ? (d.usage_alltime || {}) : (d.usage_session || {});
+    const scope = window.usageScope==='alltime'?'alltime':'session';
+    const usageStats = d.usage_models?.find(group=>group.id===window.selectedModel)?.periods[scope] || d.usage_periods[scope] || {};
     const requests = usageStats.requests ?? 0;
     const promptTokens = usageStats.prompt_tokens ?? 0;
     const cachedTokens = usageStats.cached_tokens ?? 0;
@@ -2488,7 +2541,7 @@ async function tick() {
       { label: 'Requests', value: fmt(requests, 0), unit: '' },
       { label: 'Total Prefill Tokens', value: fmt(promptTokens, 0), unit: '' },
       { label: 'Cached Tokens', value: fmt(cachedTokens, 0), unit: '' },
-      { label: 'Cache Efficiency', value: cacheEff.toFixed(1), unit: '%',
+      { label: 'Server cache hit rate', value: cacheEff.toFixed(1), unit: '%',
         title: 'Server-wide cache hit rate (prefix hits / total cache reuse). Live from Splash — not session-scoped, so it does not reset with Clear.' },
     ];
     document.getElementById('stat-grid').innerHTML = tiles.map(t =>
@@ -2682,7 +2735,7 @@ async function tick() {
       
       // Show lane indicators (filled = active, empty = available)
       for (let i = 1; i <= maxLanes; i++) {
-        const isActive = i <= currentLanes;
+        const isActive = (d.active_lanes || []).some(l=>l.slot===i && l.status!=='completed');
         const color = isActive ? 'rgb(var(--green-500))' : 'rgb(var(--neutral-200))';
         html += `<div style="width:12px;height:12px;border-radius:3px;background:${color}" title="Lane ${i}${isActive ? ' (active)' : ''}"></div>`;
       }
@@ -2693,44 +2746,12 @@ async function tick() {
           </div>
       `;
       
-      // Show live requests for this model (oMLX-style sub-rows)
-      if (requests.length > 0) {
-        html += `<div style="margin-top:8px;margin-left:16px">`;
-        requests.forEach(req => {
-          const isPrefill = req.status === 'prefilling';
-          const dotColor = isPrefill ? '#3b82f6' : '#22c55e';
-          const progressPct = req.estimated_progress.toFixed(0);
-          
-          if (isPrefill) {
-            // Prefill sub-row (oMLX style)
-            html += `
-              <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:11px">
-                <span style="font-family:monospace;color:rgb(var(--neutral-400));width:60px">#${req.id}</span>
-                <div style="flex:1;height:6px;background:rgb(var(--neutral-100));border-radius:3px;overflow:hidden;max-width:120px">
-                  <div style="height:100%;background:#60a5fa;border-radius:3px;width:${progressPct}%;transition:width 0.3s"></div>
-                </div>
-                <span style="color:#3b82f6;font-weight:600;width:35px;text-align:right">${progressPct}%</span>
-                <span style="color:rgb(var(--neutral-400))">${fmt(req.processed_tokens, 0)} / ${fmt(req.total_tokens, 0)} tok</span>
-                <span style="color:rgb(var(--neutral-400))">${req.elapsed_s.toFixed(1)}s</span>
-              </div>
-            `;
-          } else {
-            // Generating sub-row (oMLX style)
-            html += `
-              <div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:11px">
-                <span style="font-family:monospace;color:rgb(var(--neutral-400));width:60px">#${req.id}</span>
-                <span style="display:inline-flex;align-items:center;gap:4px">
-                  <span style="width:6px;height:6px;border-radius:50%;background:#4ade80;animation:pulse 2s infinite"></span>
-                  <span style="color:#16a34a;font-weight:600">Generating</span>
-                </span>
-                <span style="color:rgb(var(--neutral-400))">${fmt(req.output_tokens || req.processed_tokens, 0)} tok</span>
-                ${req.tok_s > 0 ? `<span style="color:rgb(var(--neutral-400))">${req.tok_s.toFixed(1)} tok/s</span>` : ''}
-                <span style="color:rgb(var(--neutral-400))">${req.elapsed_s.toFixed(1)}s</span>
-              </div>
-            `;
-          }
-        });
-        html += `</div>`;
+      for (const req of activeRequests) {
+        const stage = req.status === 'prefilling' ? 'Prefill' : 'Generating';
+        html += `<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;margin:8px 0">
+          <b>#${escapeHtml(req.id)}</b><span>${stage}</span><span>${fmt(req.input_tokens,0)} input</span>
+          <span>${fmt(req.cached_tokens,0)} cached</span><span>${req.elapsed_s.toFixed(1)}s</span>
+        </div>`;
       }
       
       // Show active lanes attached to this model (from lane tracker)
@@ -2743,7 +2764,7 @@ async function tick() {
       
       // Always show the lanes area (even when empty)
       html += `<div style="margin-top:12px;margin-left:16px;padding-top:12px;border-top:1px solid rgb(var(--neutral-100))">`;
-      html += `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">`;
+      html += `<div class="lane-layout" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">`;
       
       // Left side: lane boxes
       html += `<div style="flex:1">`;
@@ -2911,24 +2932,22 @@ async function tick() {
     
     // Engine Versions card
     const versions = [
-      { name: 'Splash', version: '1.8.0' },
+      { name: d.engine_version ? 'Splash' : 'Splash schema', version: d.engine_version || d.schema_version || '—' },
       { name: 'Model', version: d.model || 'unknown', alignRight: true },
-      { name: 'KV Format', version: 'int8' },
+      { name: 'KV Format', version: d.kv_format || '—' },
       { name: 'Max Context', version: fmt(d.max_context, 0) + ' tokens' },
     ];
     const versionsHtml = versions.map(v => `
       <div class="row">
         <span class="k">${escapeHtml(v.name)}</span>
-        <span class="v" ${v.alignRight ? 'style="text-align:right"' : ''}>${v.version}</span>
+        <span class="v" ${v.alignRight ? 'style="text-align:right"' : ''}>${escapeHtml(v.version)}</span>
       </div>
     `).join('');
     document.getElementById('engine-versions-card').innerHTML = versionsHtml;
     
     // Usage History card (oMLX-style: period dropdown, stat tiles, model row, heatmap)
     const usagePeriods = d.usage_periods || {};
-    const heatmap = d.usage_heatmap || [];
-    const servedModel = d.model || 'unknown';
-    const outputTokS = d.avg_gen_tps || d.gen_tps || 0;
+    const groups = d.usage_models || [];
 
     // Period options (default: Today, like oMLX). Matches oMLX: Today, Yesterday,
     // 7 Days, 30 Days, 90 Days, This Month (+ Session/All Time). Defined before
@@ -2959,27 +2978,22 @@ async function tick() {
       periodSelectEl.value = window.usagePeriod || 'today';
     }
     const usageModelEl = document.getElementById('usage-model-select');
-    if (usageModelEl && d.models && d.models.length) {
-      const desired = d.models.map(m => m.id).join(',');
-      const current = Array.from(usageModelEl.options).map(o => o.value).join(',');
-      if (desired !== current) {
-        usageModelEl.innerHTML = '<option value="">All Models</option>' +
-          d.models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)}</option>`).join('');
+    if (usageModelEl) {
+      if (!groups.some(group=>group.id===window.usageModel)) window.usageModel='';
+      if (JSON.stringify(groups.map(g=>g.id))!==usageModelEl.dataset.ids) {
+        usageModelEl.replaceChildren(new Option('All Models',''),...groups.map(g=>new Option(g.id,g.id)));
+        usageModelEl.dataset.ids=JSON.stringify(groups.map(g=>g.id));
       }
-      // Preserve selection if still valid
-      if (window.usageModel && d.models.some(m => m.id === window.usageModel)) {
-        usageModelEl.value = window.usageModel;
-      } else {
-        usageModelEl.value = '';
-        window.usageModel = '';
-      }
+      usageModelEl.value=window.usageModel;
     }
 
     if (window.usagePeriod === undefined) window.usagePeriod = 'today';
 
     function renderUsageHistory() {
       const period = window.usagePeriod || 'today';
-      const stats = usagePeriods[period] || {};
+      const scoped = groups.find(group=>group.id===window.usageModel);
+      const stats = (scoped?.periods || usagePeriods)[period] || {};
+      const heatmap = scoped?.heatmap || d.usage_heatmap || [];
       const periodLabel = (PERIOD_OPTIONS.find(p => p.id === period) || {label: 'Today'}).label;
 
       // 5 stat tiles (oMLX order): Requests, Total Tokens, Prompt, Output, Cached
@@ -2990,45 +3004,23 @@ async function tick() {
         { label: 'Output Tokens', value: fmtCompact(stats.output_tokens || 0) },
         { label: 'Cached Tokens', value: fmtCompact(stats.cached_tokens || 0) },
       ];
-      const tilesHtml = `<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px">` +
+      const tilesHtml = `<div class="usage-tiles" style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px">` +
         tiles.map(t => `
           <div style="background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:12px;padding:12px 14px">
             <div style="font-size:11px;font-weight:600;color:rgb(var(--neutral-500));text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">${t.label}</div>
             <div style="font-size:22px;font-weight:700;color:rgb(var(--neutral-900));font-variant-numeric:tabular-nums">${t.value}</div>
           </div>`).join('') + `</div>`;
 
-      // Model detail row (oMLX table): Model | Requests | Prompt | Output | Cached | Total | Output tok/s
-      // Model column flexes to absorb all extra width; numeric columns are pinned narrow
-      // (fixed px, not fr) so they stay compact and the model name gets the room.
-      // Proportional split: Model = 40% of width, six numeric columns share the
-      // remaining 60% equally. 4fr : 1fr x6 => 40% / 10% each.
-      const modelColWidth = '4fr';
-      const numColWidth = '1fr';
-      const gridTemplate = `${modelColWidth} ${numColWidth} ${numColWidth} ${numColWidth} ${numColWidth} ${numColWidth} ${numColWidth}`;
-      const copyIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
-      const modelRow = `
-        <div style="border:1px solid rgb(var(--neutral-200));border-radius:12px;overflow:hidden;margin-bottom:16px">
-          <div style="display:grid;grid-template-columns:${gridTemplate};gap:8px;padding:10px 14px;background:rgb(var(--neutral-50));border-bottom:1px solid rgb(var(--neutral-200));font-size:11px;font-weight:600;color:rgb(var(--neutral-500));text-transform:uppercase;letter-spacing:0.04em">
-            <div>Model</div><div>Requests</div><div>Prompt</div><div>Output</div><div>Cached</div><div>Total</div><div>Out tok/s</div>
-          </div>
-          <div style="display:grid;grid-template-columns:${gridTemplate};gap:8px;padding:12px 14px;font-size:13px;align-items:center">
-            <div style="display:flex;align-items:center;gap:6px;min-width:0">
-              <span style="font-weight:600;color:rgb(var(--neutral-900));word-break:break-all;line-height:1.3" title="${servedModel}">${servedModel}</span>
-              <button onclick="copyText('${servedModel.replace(/'/g, "\\'")}', this)" title="Copy model name"
-                      style="flex-shrink:0;background:none;border:none;cursor:pointer;color:rgb(var(--neutral-400));padding:2px;display:inline-flex;align-items:center">${copyIcon}</button>
-            </div>
-            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.requests || 0)}</div>
-            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.prompt_tokens || 0)}</div>
-            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.output_tokens || 0)}</div>
-            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.cached_tokens || 0)}</div>
-            <div style="font-variant-numeric:tabular-nums">${fmtCompact(stats.total_tokens || 0)}</div>
-            <div style="font-variant-numeric:tabular-nums;color:rgb(var(--green-500));font-weight:600">${outputTokS > 0 ? outputTokS.toFixed(1) : '—'}</div>
-          </div>
-        </div>`;
+      const modelRow = `<div style="overflow:auto;margin-bottom:18px"><table class="usage-table">
+        <thead><tr><th>Model</th><th>Requests</th><th>Prompt</th><th>Output</th><th>Cached</th><th>Total</th></tr></thead>
+        <tbody>${(scoped?[scoped]:groups).map(group=>{
+          const record=group.periods[period];
+          return `<tr><td>${escapeHtml(group.id)}</td>${['requests','prompt_tokens','output_tokens','cached_tokens','total_tokens'].map(k=>`<td>${fmtCompact(record[k])}</td>`).join('')}</tr>`;
+        }).join('')}</tbody></table></div>`;
 
       // Heatmap: compute max across all hours for scaling, hour labels, day rows
       let heatmapHtml = '';
-      if (heatmap.length > 0) {
+      if (heatmap.length > 0 && localStorage.getItem('showHeatmap') !== 'false') {
         let maxTokens = 0;
         heatmap.forEach(day => day.hours.forEach(h => { if (h.tokens > maxTokens) maxTokens = h.tokens; }));
         // Hour labels placed in their correct grid column (hour h -> column h+1),
@@ -3075,7 +3067,7 @@ async function tick() {
           </div>`;
 
         heatmapHtml = `
-          <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900));margin-bottom:2px">Token Usage by Day and Hour</div>
+          <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900));margin-bottom:2px">Output tokens by hour · last 7 days</div>
           <div style="font-size:11px;color:rgb(var(--neutral-500));margin-bottom:10px">00–23 hours · more vivid green means more tokens</div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
             <span style="font-size:11px;color:rgb(var(--neutral-500))">Hourly trend</span>
@@ -3109,23 +3101,100 @@ async function tick() {
     renderUsageHistory();
     
   } catch(e) {
+    if (!respReceived) graphite.render(null);
     document.getElementById('server-status-text').textContent = 'Fetch error: ' + e.message;
     document.getElementById('server-status-dot').style.background = 'rgb(239, 68, 68)';
   }
 }
 
-tick();
-setInterval(tick, 2000);
+__TRENDS_JS__
+__MONITOR_JS__
+__SERVERS_JS__
+__GRAPHITE_JS__
+__LAB_JS__
+let refreshTimer, stream;
+function scheduleRefresh() {
+  clearInterval(refreshTimer);
+  stream?.close();
+  const delay = Number(localStorage.getItem('dashboardRefreshInterval')) || 2000;
+  if (delay === 2000 && window.EventSource) {
+    stream = new EventSource('/api/events');
+    stream.onmessage = event => tick(JSON.parse(event.data));
+    stream.onerror = () => {
+      stream.close();
+      tick();
+      refreshTimer = setInterval(tick, 2000);
+    };
+  } else {
+    tick();
+    refreshTimer = setInterval(tick, [5000,10000,30000,60000].includes(delay) ? delay : 2000);
+  }
+}
+scheduleRefresh();
 </script>
 </body>
 </html>"""
+
+# Ship the views inline without requiring a build step or a public static route.
+for filename in ('graphite.html', 'graphite.css', 'graphite.js', 'trends.css', 'trends.js', 'lab.js', 'lab.css', 'monitor.js', 'servers.js'):
+    asset = Path(__file__).with_name('static') / filename
+    tag = filename.replace('.', '_').upper()
+    PAGE = PAGE.replace(f'__{tag}__', asset.read_text(encoding='utf-8'))
+
+PAGE = PAGE.replace('__COCKPIT_VERSION__', __version__)
 
 ALLOWED_HOSTS = {f'127.0.0.1:{PORT}', f'localhost:{PORT}', f'[::1]:{PORT}'}
 ALLOWED_ORIGINS = {f'http://{h}' for h in ALLOWED_HOSTS}
 MAX_BODY_BYTES = 16 * 1024 * 1024  # chat requests can carry long contexts
 
 
+collector = store = archive = None
+bench_lock = threading.Lock()
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
+    def _stream(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.connection.settimeout(10)
+        source = collector
+        seq = 0
+        try:
+            while not source.closed.is_set():
+                new_seq, data = source.snapshot(seq, 10)
+                payload = 'data: ' + json.dumps(data) if new_seq > seq else ': waiting'
+                self.wfile.write((payload + '\n\n').encode())
+                self.wfile.flush()
+                seq = new_seq
+        except (ConnectionError, OSError):
+            pass  # client navigated away
+
+    def _trends(self):
+        params = query_params(urlsplit(self.path).query)
+        try:
+            seconds = int(params.get('seconds', ['900'])[0])
+            if seconds not in (300, 900, 3600, 21600, 86400, 604800):
+                raise ValueError
+        except ValueError:
+            return self._deny(400, 'Invalid time window')
+        model = params.get('model', [None])[0]
+        now = time.time()
+        if 'at' in params:
+            try:
+                start = float(params['at'][0])
+                if not now - 604860 <= start <= now:
+                    raise ValueError
+            except ValueError:
+                return self._deny(400, 'Invalid sample timestamp')
+            return self._send_json(200, store.range_requests(start, start + seconds / 180, model or None))
+        try:
+            result = store.query(seconds, now, model or None)
+        except Exception:
+            return self._deny(503, 'Telemetry storage unavailable')
+        return self._send_json(200, result)
+
     def log_message(self, format, *args):
         pass  # Suppress request logging
 
@@ -3160,6 +3229,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._request_allowed():
             return
+        if READ_ONLY:
+            return self._deny(403, 'Cockpit is read-only')
+        if self.path in ('/api/server/restart', '/api/server/unload') and PROVIDER.upstream not in (
+                'http://127.0.0.1:8000', 'http://localhost:8000'):
+            return self._deny(403, 'Server controls require the local Splash service')
         try:
             content_length = int(self.headers.get('Content-Length', 0) or 0)
         except ValueError:
@@ -3173,6 +3247,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             from usage_history import get_usage_history
             usage = get_usage_history()
             usage.clear_session()
+            collector.refresh()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -3182,28 +3257,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try:
                 content_length = int(self.headers.get('Content-Length', 0))
                 post_data = self.rfile.read(content_length)
-                config = json.loads(post_data)
-                
-                # Validate prompt lengths
-                prompt_lengths = config.get('prompt_lengths', [])
-                for pl in prompt_lengths:
-                    if pl not in VALID_PROMPT_LENGTHS:
-                        raise ValueError(f"Invalid prompt length {pl}")
-                
-                gen_len = config.get('generation_length', 128)
-                if not isinstance(gen_len, int) or not 1 <= gen_len <= 8192:
-                    raise ValueError(f"Invalid generation length {gen_len}")
-
-                # Validate batch sizes
-                batch_sizes = config.get('batch_sizes', [])
-                for bs in batch_sizes:
-                    if bs not in VALID_BATCH_SIZES:
-                        raise ValueError(f"Invalid batch size {bs}")
-                
-                # Get the actual model name from the provider
-                data = PROVIDER.collect()
-                model_name = data.get('model', 'default')
-                bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
+                config = validate(json.loads(post_data))
+                with bench_lock, collector.lock:
+                    if get_active_run():
+                        return self._deny(409, 'Another benchmark is active')
+                    data = collector.snapshot()[1]
+                    if not data.get('ready') or not data.get('model'):
+                        return self._deny(503, 'Model is not ready')
+                    model_name = data['model']
+                    bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
+                    archive.watch(get_run(bench_id), model_name)
                 
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
@@ -3312,11 +3375,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._send_json(400, {'error': str(e)})
         except OSError as e:
             return self._send_json(500, {'error': f'Could not save settings: {e}'})
-        if upstream != PROVIDER.upstream:
-            PROVIDER.upstream = upstream
-            if hasattr(PROVIDER, '_speed_samples'):
-                PROVIDER._speed_samples.clear()  # averages from the old server
-        reachable = PROVIDER.healthcheck()
+        with collector.lock:
+            if upstream != PROVIDER.upstream:
+                PROVIDER.upstream = upstream
+                PROVIDER._speed_samples.clear()
+                PROVIDER._decode_rate_window.clear()
+                PROVIDER._last_decode_sample = None
+                collector.refresh()
+        with collector.lock:
+            reachable = bool(PROVIDER._fetch_json(PROVIDER.upstream + '/status'))
         return self._send_json(200, {'upstream': upstream, 'reachable': reachable})
 
     def do_GET(self):
@@ -3326,12 +3393,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._send_json(200, {'upstream': PROVIDER.upstream})
         if self.path in ('/api/server/restart', '/api/server/unload'):
             return self._deny(405, 'Use POST')
+        if urlsplit(self.path).path == '/api/telemetry':
+            return self._trends()
+        if urlsplit(self.path).path == '/api/agents':
+            window = query_params(urlsplit(self.path).query).get('hours',['24'])[0]
+            if window not in ('1','24','168'):
+                return self._deny(400, 'Invalid time window')
+            root = Path.home() / '.hermes'
+            return self._send_json(200, summarize(root, PROVIDER.upstream, time.time()-int(window)*3600))
+        if self.path == '/api/servers':
+            data = collector.snapshot()[1]
+            splash = {key:data.get(key) for key in ('ready','model','requests_active','schema_version','uptime_s')}
+            return self._send_json(200, dict(splash=splash, ollama=OllamaProvider().collect()))
+        if self.path == '/api/events':
+            return self._stream()
+        if self.path == '/api/bench/history':
+            return self._send_json(200, archive.history())
         if self.path == '/api/data':
-            data = get_dashboard_data()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.end_headers()
-            self.wfile.write(json.dumps(data).encode())
+            return self._send_json(200, collector.snapshot(0, 5)[1])
         elif self.path == '/api/system-memory':
             # Get system memory info — cross-platform
             import subprocess
@@ -3559,14 +3638,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
             # Replace placeholders with actual provider info
-            html = PAGE.replace('__PROVIDER_NAME__', PROVIDER.name).replace('__UPSTREAM_URL_JSON__', json.dumps(PROVIDER.upstream))
+            html = PAGE.replace('__PROVIDER_NAME__', PROVIDER.name).replace('__UPSTREAM_URL_JSON__', json.dumps(PROVIDER.upstream)).replace('__READ_ONLY__', json.dumps(READ_ONLY))
             self.wfile.write(html.encode())
         else:
             self.send_response(404)
             self.end_headers()
 
 def main():
+    global collector, store, archive
     server = ThreadingHTTPServer(('127.0.0.1', PORT), DashboardHandler)
+    folder = Path(os.getenv('COCKPIT_DATA_DIR', '~/.inference-cockpit')).expanduser()
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    store = Store(str(folder / 'telemetry.sqlite3'))
+    archive = Archive(folder / 'benchmarks.sqlite3')
+    collector = Collector(get_dashboard_data, store.record)
+    collector.start()
     print(f"Inference Cockpit on http://127.0.0.1:{PORT}")
     print(f"Provider: {PROVIDER.name}  Upstream: {PROVIDER.upstream}")
     print("Press Ctrl+C to stop")
@@ -3574,7 +3660,9 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down")
-        server.shutdown()
+    finally:
+        collector.stop()
+        server.server_close()
 
 if __name__ == '__main__':
     main()

@@ -11,6 +11,7 @@ Implements oMLX-style benchmark methodology:
 Measures via streaming from Splash's /v1/chat/completions endpoint.
 """
 
+import http.client
 import json
 import os
 import time
@@ -136,11 +137,14 @@ def _compute_single_metrics(
     # Prefill time is approximately TTFT (first token delay includes prefill)
     processing_tps = prompt_tokens / max(ttft_s, 1e-9) if ttft_s > 0 else None
     total_throughput = (prompt_tokens + completion_tokens) / max(e2e_duration, 1e-9)
+    # Wall throughput: completion tokens over the full request wall time.
+    wall_tps = completion_tokens / e2e_duration if e2e_duration > 0 else None
 
     return {
         "ttft_ms": round(ttft_ms, 1),
         "tpot_ms": round(tpot_ms, 2) if tpot_ms is not None else None,
         "gen_tps": round(gen_tps, 1) if gen_tps is not None else None,
+        "wall_tps": round(wall_tps, 1) if wall_tps is not None else None,
         "pp_tps": round(processing_tps, 1) if processing_tps is not None else None,
         "e2e_latency_s": round(e2e_duration, 3),
         "total_throughput": round(total_throughput, 1),
@@ -174,7 +178,7 @@ def create_run(config: dict) -> BenchmarkRun:
     # Calculate total tests
     prompt_lengths = config.get("prompt_lengths", [])
     batch_sizes = config.get("batch_sizes", [])
-    run.total_tests = len(prompt_lengths) + len(batch_sizes)
+    run.total_tests = (len(prompt_lengths) + len(batch_sizes)) * config.get("trials", 1)
     
     with _runs_lock:
         _benchmark_runs[bench_id] = run
@@ -191,7 +195,7 @@ def get_active_run() -> Optional[BenchmarkRun]:
     """Return the currently-running benchmark, if any."""
     with _runs_lock:
         for run in _benchmark_runs.values():
-            if run.status == "running":
+            if run.status in ("pending", "running"):
                 return run
     return None
 
@@ -252,10 +256,12 @@ def _stream_completion(
                     break
                 try:
                     chunk = json.loads(data_str)
+                    if chunk.get("error"):
+                        raise RuntimeError("Upstream reported a streaming error")
                     choices = chunk.get("choices", [])
                     if choices:
                         delta = choices[0].get("delta", {})
-                        content = delta.get("content", "")
+                        content = delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning")
                         if content and first_token_time is None:
                             first_token_time = time.perf_counter()
                         if content:
@@ -268,8 +274,14 @@ def _stream_completion(
                         completion_tokens = usage.get("completion_tokens", completion_tokens)
                 except json.JSONDecodeError:
                     continue
+            else:
+                raise RuntimeError("Stream incomplete: no terminal event")
     except urllib.error.URLError as e:
-        raise RuntimeError(f"Request failed: {e}")
+        raise RuntimeError(f"Request failed: {e}") from e
+    except (OSError, http.client.HTTPException) as e:
+        # Truncated connections, read timeouts and incomplete SSE bodies must
+        # surface as errors, not be silently treated as complete streams.
+        raise RuntimeError(f"Stream interrupted: {e}") from e
     
     end_time = time.perf_counter()
     
@@ -321,6 +333,115 @@ def _run_single_test(
     return metrics
 
 
+def _lookup_single_wall_tps(single_results: list, prompt_length: int) -> Optional[float]:
+    """Return the wall throughput of a successful single run at this prompt length.
+
+    Baseline for batch scaling; None when unavailable or unusable (missing,
+    errored, or non-positive).
+    """
+    for r in single_results:
+        if r.get("prompt_length") == prompt_length and "error" not in r:
+            wall = r.get("wall_tps")
+            if wall is not None and wall > 0:
+                return wall
+    return None
+
+
+def _aggregate_batch_results(
+    results: list,
+    start_time: float,
+    end_time: float,
+    prompt_length: int,
+    generation_length: int,
+    batch_size: int,
+    single_wall_tps: Optional[float] = None,
+) -> dict:
+    """Aggregate concurrent batch request results into benchmark metrics.
+
+    Pure function over the per-request timing dicts returned by
+    _stream_completion so it can be verified with deterministic fixtures.
+
+    single_wall_tps is the wall throughput measured for a single request at
+    the same prompt length, used as the baseline for batch scaling; pass None
+    when no baseline is available and scaling is reported as None.
+    """
+    if results:
+        total_prompt_tokens = sum(r["prompt_tokens"] for r in results)
+        total_completion_tokens = sum(r["completion_tokens"] for r in results)
+        # Find when all requests started generating (last first token overall)
+        all_prefill_done = max(r["first_token_time"] for r in results)
+        gen_window_end = max(r["end_time"] for r in results)
+        avg_ttft_ms = (
+            sum((r["first_token_time"] - r["start_time"]) * 1000 for r in results)
+            / len(results)
+        )
+        latencies = [r["end_time"] - r["start_time"] for r in results]
+        # Per-request wall throughput; requests with non-positive elapsed time
+        # (clock edge cases) yield no rate and are excluded from the mean.
+        per_request_rates = [
+            r["completion_tokens"] / lat
+            for r, lat in zip(results, latencies)
+            if lat > 0
+        ]
+    else:
+        total_prompt_tokens = 0
+        total_completion_tokens = 0
+        all_prefill_done = start_time
+        gen_window_end = start_time
+        avg_ttft_ms = 0
+        latencies = []
+        per_request_rates = []
+
+    # Generation window: from last prefill done to last completion
+    gen_window_time = gen_window_end - all_prefill_done
+
+    e2e_duration = end_time - start_time
+
+    # Legacy decode estimate over the generation window. Kept unchanged for
+    # compatibility; wall_tps / per_request_tps are the preferred metrics.
+    tg_tps = (
+        total_completion_tokens / max(gen_window_time, 1e-9)
+        if gen_window_time > 0
+        else None
+    )
+    pp_tps = total_prompt_tokens / max(all_prefill_done - start_time, 1e-9)
+
+    # Wall throughput over the full batch wall time.
+    wall_tps = (
+        total_completion_tokens / e2e_duration
+        if results and e2e_duration > 0
+        else None
+    )
+    per_request_tps = (
+        sum(per_request_rates) / len(per_request_rates) if per_request_rates else None
+    )
+    min_latency_s = min(latencies) if latencies else None
+    max_latency_s = max(latencies) if latencies else None
+    scaling = (
+        wall_tps / single_wall_tps
+        if wall_tps is not None and single_wall_tps is not None and single_wall_tps > 0
+        else None
+    )
+
+    return {
+        "prompt_length": prompt_length,
+        "generation_length": generation_length,
+        "batch_size": batch_size,
+        "total_prompt_tokens": total_prompt_tokens,
+        "total_completion_tokens": total_completion_tokens,
+        "pp_tps": round(pp_tps, 1),
+        "tg_tps": round(tg_tps, 1) if tg_tps else None,
+        "avg_ttft_ms": round(avg_ttft_ms, 1),
+        "e2e_latency_s": round(e2e_duration, 3),
+        "total_throughput": round((total_prompt_tokens + total_completion_tokens) / max(e2e_duration, 1e-9), 1),
+        "wall_tps": round(wall_tps, 1) if wall_tps is not None else None,
+        "per_request_tps": round(per_request_tps, 1) if per_request_tps is not None else None,
+        "min_latency_s": round(min_latency_s, 3) if min_latency_s is not None else None,
+        "max_latency_s": round(max_latency_s, 3) if max_latency_s is not None else None,
+        "scaling": round(scaling, 2) if scaling is not None else None,
+    }
+
+
 def _run_batch_test(
     upstream: str,
     model: str,
@@ -328,6 +449,7 @@ def _run_batch_test(
     generation_length: int,
     batch_size: int,
     context_profile: BenchmarkContextProfile,
+    single_wall_tps: Optional[float] = None,
 ) -> dict:
     """Run a batch benchmark test with concurrent requests."""
     import concurrent.futures
@@ -359,41 +481,15 @@ def _run_batch_test(
     
     end_time = time.perf_counter()
     
-    # Aggregate metrics
-    total_prompt_tokens = sum(r["prompt_tokens"] for r in results)
-    total_completion_tokens = sum(r["completion_tokens"] for r in results)
-    
-    # Find when all requests started generating (first token across all)
-    first_token_times = [r["first_token_time"] for r in results]
-    all_prefill_done = max(first_token_times) if first_token_times else start_time
-    
-    # Generation window: from last prefill done to last completion
-    gen_window_start = all_prefill_done
-    gen_window_end = max(r["end_time"] for r in results)
-    gen_window_time = gen_window_end - gen_window_start
-    
-    # Calculate aggregate metrics
-    e2e_duration = end_time - start_time
-    avg_ttft_ms = (
-        sum((r["first_token_time"] - r["start_time"]) * 1000 for r in results) / len(results)
-        if results else 0
+    return _aggregate_batch_results(
+        results,
+        start_time=start_time,
+        end_time=end_time,
+        prompt_length=prompt_length,
+        generation_length=generation_length,
+        batch_size=batch_size,
+        single_wall_tps=single_wall_tps,
     )
-    
-    pp_tps = total_prompt_tokens / max(all_prefill_done - start_time, 1e-9)
-    tg_tps = total_completion_tokens / max(gen_window_time, 1e-9) if gen_window_time > 0 else None
-    
-    return {
-        "prompt_length": prompt_length,
-        "generation_length": generation_length,
-        "batch_size": batch_size,
-        "total_prompt_tokens": total_prompt_tokens,
-        "total_completion_tokens": total_completion_tokens,
-        "pp_tps": round(pp_tps, 1),
-        "tg_tps": round(tg_tps, 1) if tg_tps else None,
-        "avg_ttft_ms": round(avg_ttft_ms, 1),
-        "e2e_latency_s": round(e2e_duration, 3),
-        "total_throughput": round((total_prompt_tokens + total_completion_tokens) / max(e2e_duration, 1e-9), 1),
-    }
 
 
 def _run_warmup(
@@ -440,53 +536,50 @@ def run_benchmark(bench_id: str, upstream: str, model: str) -> None:
         # Warmup
         _run_warmup(upstream, model, warmup_mode, context_profile)
         
-        # Single request tests
-        total_tests = len(prompt_lengths) + len(batch_sizes)
-        for i, prompt_length in enumerate(prompt_lengths):
-            run.current_test = f"PP{prompt_length} (single)"
-            run.progress = i + 1
-            
-            try:
-                result = _run_single_test(
-                    upstream=upstream,
-                    model=model,
-                    prompt_length=prompt_length,
-                    generation_length=generation_length,
-                    context_profile=context_profile,
-                )
-                with run._lock:
-                    run.results.append(result)
-            except Exception as e:
-                with run._lock:
-                    run.results.append({
-                        "prompt_length": prompt_length,
-                        "error": str(e),
-                    })
-        
-        # Batch tests
-        base_idx = len(prompt_lengths)
-        for i, batch_size in enumerate(batch_sizes):
-            run.current_test = f"Batch {batch_size}"
-            run.progress = base_idx + i + 1
-            
-            try:
-                result = _run_batch_test(
-                    upstream=upstream,
-                    model=model,
-                    prompt_length=prompt_lengths[0] if prompt_lengths else 1024,
-                    generation_length=generation_length,
-                    batch_size=batch_size,
-                    context_profile=context_profile,
-                )
-                with run._lock:
-                    run.batch_results.append(result)
-            except Exception as e:
-                with run._lock:
-                    run.batch_results.append({
-                        "batch_size": batch_size,
-                        "error": str(e),
-                    })
-        
+        from statistics import median, pstdev
+        repeats = config.get('trials', 1)
+
+        def measure(label, fn, length, **extra):
+            observations = []
+            errors = []
+            for i in range(repeats):
+                run.current_test = f'{label} · trial {i + 1}/{repeats}'
+                try:
+                    observations.append(fn(upstream=upstream, model=model, prompt_length=length,
+                                           generation_length=generation_length,
+                                           context_profile=context_profile, **extra))
+                except Exception as exc:
+                    errors.append(str(exc))
+                finally:
+                    run.progress += 1
+            if errors:
+                # Never silently drop slow/failed trials from a comparison.
+                result = dict(prompt_length=length, error=errors[0], failures=len(errors))
+                if 'batch_size' in extra:
+                    result['batch_size'] = extra['batch_size']
+                return result
+            if repeats == 1:
+                return observations[0]
+            result = dict(observations[0])
+            for key in result:
+                values = [row.get(key) for row in observations]
+                if all(type(x) in (float, int) for x in values):
+                    result[key] = median(values)
+                elif any(x is None for x in values):
+                    result[key] = None
+            if result.get('wall_tps') is not None:
+                result['wall_stddev'] = round(pstdev(r['wall_tps'] for r in observations), 2)
+            # Nearest-rank p95 for the supported 3/5 trials is the slowest trial.
+            result['p95_elapsed_s'] = max(r['e2e_latency_s'] for r in observations)
+            return result
+
+        for length in prompt_lengths:
+            run.results.append(measure(f'PP{length}', _run_single_test, length))
+        length = prompt_lengths[0] if prompt_lengths else 1024
+        baseline = _lookup_single_wall_tps(run.results, length)
+        for batch_size in batch_sizes:
+            run.batch_results.append(measure(f'Batch {batch_size}', _run_batch_test, length,
+                batch_size=batch_size, single_wall_tps=baseline))
         run.status = "completed"
         run.current_test = ""
         
@@ -499,6 +592,7 @@ def run_benchmark(bench_id: str, upstream: str, model: str) -> None:
 
 def start_benchmark(config: dict, upstream: str, model: str) -> str:
     """Start a benchmark run and return the bench_id."""
+    cleanup_old_runs()
     run = create_run(config)
     
     thread = threading.Thread(

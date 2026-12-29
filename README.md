@@ -1,16 +1,27 @@
-# Inference Cockpit
+# Inference Cockpit · v0.5.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
 persisted usage history with an hourly heatmap.
 
 Stdlib-only Python: **no dependencies, no build step, no package installs.**
-One file to run.
+Run `dashboard.py` from a complete checkout. Splash is the primary backend.
+**Servers** can also inspect the local Ollama inventory at `127.0.0.1:11434`.
+It does not load Ollama models, benchmark them, or switch your inference endpoint.
 
-> **Status: v0.1.0 (early).** Currently supports the **Splash** inference
-> server only. The data-collection layer sits behind a provider interface
-> (`providers/`), so additional servers (oMLX, vLLM, llama.cpp, …) can be added
-> later without touching the UI — but they are not implemented yet.
+Graphite is the default for new browsers. Existing layout preferences are preserved.
+
+- **Trends** — select a time window and model. Select a chart point to see
+  requests that finished in that interval. First-token p50/p95/p99 exclude
+  cancelled requests. Timing bars split time to first token from remaining
+  elapsed time, not measured scheduler, prefill and decode stages.
+- **Benchmark Lab** — compare repeated trials using completion tokens per
+  wall-clock second. Decode-only rates exclude startup and are not a measure
+  of end-to-end capacity. Compare the same prompt and generation settings.
+  Counts may be estimates when an upstream omits usage.
+- **Agents** — optional read-only summaries from local Hermes profiles matching
+  the configured endpoint. The activity window filters records by last seen;
+  totals can span earlier activity. These are not individual request owners.
 
 ## What it shows
 
@@ -38,7 +49,7 @@ One file to run.
 ## Quick start
 
 ```bash
-git clone https://github.com/kratyxdev/inference-cockpit.git
+git clone https://github.com/KratyxLabs/inference-cockpit.git
 cd inference-cockpit
 python3 dashboard.py
 ```
@@ -63,6 +74,8 @@ by every panel, the benchmarks and the Chat view.
 |---|---|---|
 | `SPLASH_UPSTREAM` | `http://127.0.0.1:8000` | Starting server URL, used when none is saved in Settings |
 | `DASHBOARD_PORT` | `8590` | Port the dashboard listens on |
+| `COCKPIT_READ_ONLY` | `0` | Set to `1` to deny dashboard POSTs and disable embedded Chat. Collection continues. This is not authentication. |
+| `COCKPIT_DATA_DIR` | `~/.inference-cockpit` | SQLite telemetry and benchmark archives only. Does not relocate settings, JSON history or logs. |
 
 ## Security
 
@@ -91,30 +104,25 @@ warning and continues).
 The **Clear** button in the UI resets only the *session* view; the full history
 and heatmap are preserved.
 
-## Architecture
+Older usage records without model IDs appear as **Unattributed**. Trends uses
+a separate seven-day SQLite store (`telemetry.sqlite3`) with numeric samples
+and request metadata, not prompts. Benchmark results use `benchmarks.sqlite3`.
+Treat local logs as sensitive and do not expose the dashboard to the Internet.
 
+## Development
+
+`collector.py` samples Splash independently of the browser. `dashboard.py`
+serves snapshots (`/api/data`), events (`/api/events`) and historical queries
+(`/api/telemetry`). `telemetry.py` groups the time series into up to 180 bins;
+the request list shows the newest 200, separately from its full count.
+`bench_engine.py` runs trials and `archive.py` persists results. Assets in
+`static/` are inlined at startup: restart the dashboard after editing them.
+
+```bash
+python3 -m unittest discover -s tests
+node --test tests/*.test.js  # Node needed only for JS tests
+git diff --check
 ```
-dashboard.py            # UI + HTTP server (server-agnostic)
-providers/
-  base.py               # InferenceServerProvider interface (the seam)
-  splash_provider.py    # Splash implementation
-usage_history.py        # Persisted delta accumulator (survives restarts)
-request_tracker.py      # Live request progress
-lane_tracker.py         # Per-lane decode tracking
-```
-
-The dashboard calls `PROVIDER.collect()` to get a normalized data dict, then
-layers on app-level concerns (usage history, trackers). All server-specific
-parsing lives in the provider — the dashboard never references a specific
-server. To support a new server, implement `InferenceServerProvider` in
-`providers/` and swap it in; no UI changes required.
-
-## Roadmap
-
-- [x] **v0.1.0** — Splash provider, usage history, heatmap, period views
-- [ ] Menu bar (Logs, Settings, Model manager, Bench, Chat)
-- [ ] Dark theme
-- [ ] Additional providers (oMLX, vLLM, …)
 
 ## License
 

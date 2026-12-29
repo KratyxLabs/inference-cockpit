@@ -152,7 +152,9 @@ class SplashProvider(InferenceServerProvider):
         if not status:
             return {'error': f'Cannot reach Splash at {self.upstream}'}
 
-        data = {}
+        data = {'kv_format': status.get('identity', {}).get('kv', {}).get('format'),
+                'schema_version': status.get('schema_version'),
+                'engine_version': status.get('version')}
 
         # Token metrics + cache reuse
         token_metrics, cache_reuses = self._parse_token_metrics(metrics_text)

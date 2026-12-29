@@ -1,0 +1,49 @@
+<div id="graphite">
+  <aside id="g-side">
+    <strong class="g-brand"><i></i>Inference Cockpit</strong>
+    <nav aria-label="Cockpit" id="g-nav"></nav>
+    <div id="g-tools"></div>
+    <small style="padding:8px 12px">v__COCKPIT_VERSION__</small>
+  </aside>
+  <div id="g-scrim"></div>
+  <header class="g-flex">
+    <button id="g-menu" aria-label="Navigation" aria-expanded="false">☰</button>
+    <h1 id="g-title">Overview</h1>
+    <span id="g-status" role="status">Connecting…</span>
+    <button id="g-model" data-page="details" title="Server controls and details">Server details</button>
+  </header>
+  <div role="status" id="g-alert" hidden></div>
+  <section id="g-overview">
+    <div class="g-panel" id="g-metrics">
+      <div title="Current batch decode speed"><span>Generation</span><b id="g-speed">—</b> tok/s</div>
+      <div title="Last completed request"><span>First token</span><b id="g-ttft">—</b> ms</div>
+      <div><span>Active lanes</span><b id="g-count">—</b> / <span id="g-max">—</span></div>
+      <div><span>Memory headroom</span><b id="g-free">—</b> GB</div>
+    </div>
+    <div id="g-grid">
+      <section class="g-panel"><div class="g-flex"><h2>Generation speed</h2>
+        <select id="g-window" aria-label="Completed request count"><option value="10">Last 10 requests</option><option value="25">Last 25 requests</option><option value="50">Last 50 requests</option></select></div>
+        <p>Output tok/s per completed request</p><div id="g-plot"></div>
+      </section>
+      <section class="g-panel" id="g-health"><h2>System health</h2>
+        <div class="g-flex">Memory budget<b id="g-budget">—</b></div><div id="g-meter"></div>
+        <div class="g-flex">Cache hit rate<b id="g-cache">—</b></div>
+        <div class="g-flex">Thermal state<b id="g-thermal">—</b></div>
+        <div class="g-flex">Queued requests<b id="g-queue">—</b></div>
+      </section>
+    </div>
+    <section class="g-panel" id="g-run"><div><h2>Execution lanes</h2><p id="g-summary">Waiting for data</p></div><div id="g-lanes"></div></section>
+  </section>
+  <section id="g-list"><div class="g-flex"><h2 id="g-list-title">Recent requests</h2><button data-page="requests" id="g-all">View all ›</button>
+    <select id="g-filter" aria-label="Filter requests"><option value="">All statuses</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div>
+    <div id="g-table"></div>
+  </section>
+  <section id="g-servers" hidden></section>
+  <section id="g-trends" hidden></section>
+  <section id="g-agents" class="g-panel">
+    <div class="g-flex"><h2>Local agent usage</h2><select id="g-hours" aria-label="Session activity window"><option value="1">Last hour</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option></select></div>
+    <p>Hermes usage records active in this window on the configured endpoint. Counts include the entire matching record, even if it started earlier.</p>
+    <div id="g-profiles"></div><p>Reasoning is part of output. Calls are recorded by the client, not matched to individual Splash requests.</p>
+  </section>
+  <dialog id="g-dialog"><form method="dialog"><button aria-label="Close">×</button></form><div id="g-info"></div></dialog>
+</div>

@@ -15,6 +15,7 @@ import os
 import time
 import threading
 import atexit
+import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -28,6 +29,18 @@ LEGACY_USAGE_HISTORY_PATH = '/tmp/splash-usage-history.json'
 FIELDS = ('requests', 'prompt_tokens', 'output_tokens', 'cached_tokens')
 
 
+def _write_json(path, obj):
+    """Never expose a half-written file, even when a launchd restart interrupts a save."""
+    with tempfile.NamedTemporaryFile(mode='w', dir=os.path.dirname(path), delete=False) as temp:
+        try:
+            json.dump(obj, temp)
+            temp.flush()
+            os.replace(temp.name, path)
+        except BaseException:
+            os.unlink(temp.name)
+            raise
+
+
 class UsageHistory:
     def __init__(self, max_samples=100000):
         self.lock = threading.Lock()
@@ -38,6 +51,8 @@ class UsageHistory:
         # this, a restart loses the reference point and the work done since the
         # last poll can never be attributed (the "numbers reset" bug).
         self._prev_raw = None
+        self._source = None
+        self._model_cache = (None, [])
         self.load_baseline()
         self._dirty = False
 
@@ -63,7 +78,7 @@ class UsageHistory:
         all_dropped = all(raw[f] < prev_raw[f] * 0.5 for f in FIELDS) and any(prev_raw[f] > 1000 for f in FIELDS)
         return zero_drop or all_dropped
 
-    def add_sample(self, requests_completed, prompt_tokens, output_tokens, cached_tokens):
+    def add_sample(self, requests_completed, prompt_tokens, output_tokens, cached_tokens, model=None, source=None):
         """Add a usage sample of RAW cumulative counters (called every poll cycle).
         Converts to per-poll deltas internally so totals can never go negative."""
         now = time.time()
@@ -79,6 +94,9 @@ class UsageHistory:
             # lets us attribute work done between the last poll and a dashboard
             # restart. If the raw counters dropped vs. the baseline, Splash itself
             # restarted — treat the fresh counters as the delta (work since restart).
+            if source is not None and self._source is not None and source != self._source:
+                self._prev_raw = None  # never subtract counters from different servers
+            self._source = source
             if self._prev_raw is None:
                 # First sample ever (no baseline on disk): just record the baseline.
                 self._prev_raw = raw
@@ -107,7 +125,7 @@ class UsageHistory:
             # the 20k-sample cap cover only hours instead of days — which is what
             # broke the 30/90-day views.
             if has_activity:
-                sample = {'timestamp': now}
+                sample = {'timestamp': now, 'model': model or 'Unattributed'}
                 sample.update(delta)
                 self.alltime_samples.append(sample)
 
@@ -232,6 +250,45 @@ class UsageHistory:
                 'total_tokens': totals['prompt_tokens'] + totals['output_tokens'],
             }
 
+    def by_model(self):
+        """Group only recorded deltas. Never assign pre-upgrade samples to today's model."""
+        now = time.time()
+        today = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+        with self.lock:
+            records = self.alltime_samples
+            key = (self.session_start, int(now // 60), len(records), records[-1]['timestamp'] if records else None)
+            if self._model_cache[0] == key:
+                return self._model_cache[1]
+            snapshot = list(records)
+            session_start = self.session_start
+        windows = dict(today=(today.timestamp(), now),
+                       yesterday=((today-timedelta(days=1)).timestamp(), today.timestamp()),
+                       month=(today.replace(day=1).timestamp(),now), session=(session_start,now),
+                       alltime=(0,now))
+        for days in (7,30,90):
+            windows[f'{days}d'] = ((datetime.fromtimestamp(now)-timedelta(days=days)).timestamp(),now)
+        groups = defaultdict(list)
+        for row in snapshot:
+            groups[row.get('model') or 'Unattributed'].append(row)
+        results = []
+        for model, rows in sorted(groups.items()):
+            periods = {}
+            for period, (start,end) in windows.items():
+                selected = [r for r in rows if start <= r['timestamp'] < end]
+                sums = {k:sum(r[k] for r in selected) for k in FIELDS}
+                sums['total_tokens'] = sums['prompt_tokens'] + sums['output_tokens']
+                periods[period] = sums
+            hours = defaultdict(lambda: [0]*24)
+            for r in rows:
+                if r['timestamp'] >= now - 7*86400:
+                    dt = datetime.fromtimestamp(r['timestamp'])
+                    hours[dt.date().isoformat()][dt.hour] += r['output_tokens']
+            heatmap = [dict(day=day,total=sum(values),hours=[dict(hour=i,tokens=n) for i,n in enumerate(values)])
+                       for day,values in sorted(hours.items())]
+            results.append(dict(id=model,periods=periods,heatmap=heatmap))
+        self._model_cache = key, results
+        return results
+
     def get_hourly_heatmap(self, days=7):
         """Get hourly token usage heatmap for last N days."""
         with self.lock:
@@ -289,8 +346,7 @@ class UsageHistory:
         """Persist all-time delta samples to disk."""
         try:
             self._ensure_parent_dir(USAGE_HISTORY_PATH)
-            with open(USAGE_HISTORY_PATH, 'w') as f:
-                json.dump(self.alltime_samples, f)
+            _write_json(USAGE_HISTORY_PATH, self.alltime_samples)
         except Exception as e:
             print(f"Failed to save usage history: {e}")
 
@@ -305,10 +361,9 @@ class UsageHistory:
         try:
             if self._prev_raw is None:
                 return
-            payload = {'raw': dict(self._prev_raw), 'timestamp': time.time()}
+            payload = {'raw': dict(self._prev_raw), 'timestamp': time.time(), 'source': self._source}
             self._ensure_parent_dir(BASELINE_STATE_PATH)
-            with open(BASELINE_STATE_PATH, 'w') as f:
-                json.dump(payload, f)
+            _write_json(BASELINE_STATE_PATH, payload)
         except Exception as e:
             print(f"Failed to save counter baseline: {e}")
 
@@ -320,6 +375,7 @@ class UsageHistory:
             raw = payload.get('raw')
             if isinstance(raw, dict) and all(f in raw for f in FIELDS):
                 self._prev_raw = {f: raw[f] for f in FIELDS}
+                self._source = payload.get('source')
         except Exception:
             pass  # No baseline yet — first run starts fresh
 
@@ -363,8 +419,7 @@ class UsageHistory:
                 'session_requests': self.session_requests,
             }
             self._ensure_parent_dir(SESSION_STATE_PATH)
-            with open(SESSION_STATE_PATH, 'w') as f:
-                json.dump(state, f)
+            _write_json(SESSION_STATE_PATH, state)
         except Exception as e:
             print(f"Failed to save session state: {e}")
 

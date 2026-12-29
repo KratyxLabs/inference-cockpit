@@ -1,163 +1,132 @@
-#!/usr/bin/env python3
-"""Live request tracker for Splash dashboard.
-Parses the Splash serve log to track active requests and their progress.
-"""
+"""One Splash log reader for both request records and execution lanes."""
+import os
 import re
-import time
 import threading
-from collections import defaultdict
+import time
+
+START = re.compile(r'Started · request (\d+) · input ([\d,]+) · cached ([\d,]+)')
+END = re.compile(r'(Done|Cancelled) · request (\d+) · input ([\d,]+) · cached ([\d,]+) ·.*?output ([\d,]+)')
+TTFT = re.compile(r'TTFT of request (\d+): ([\d.]+) ms')
+RATE = re.compile(r'([\d.]+) tok/s')
+
+
+def count(value):
+    return int(value.replace(',', ''))
+
 
 class RequestTracker:
-    def __init__(self, log_path):
+    def __init__(self, log_path, baseline_tok_s=0, max_lanes=8):
         self.log_path = log_path
-        self.lock = threading.Lock()
-        self.active_requests = {}  # request_id -> {start_time, input_tokens, cached_tokens, ...}
-        self.completed_requests = []  # Recent completed requests (last 50)
-        
+        self.lock = threading.RLock()
+        self.active_requests = {}
+        self.completed_requests = []
+        self.max_lanes = max_lanes
+        self.baseline_tok_s = baseline_tok_s
+
     def parse_log_line(self, line):
-        """Parse a single log line and update state."""
-        # Started line: "Started · request 185 · input 209,445 · cached 208,512 · ..."
-        started_match = re.search(
-            r'Started · request (\d+) · input ([\d,]+) · cached ([\d,]+)',
-            line
-        )
-        if started_match:
-            req_id = int(started_match.group(1))
-            input_tokens = int(started_match.group(2).replace(',', ''))
-            cached_tokens = int(started_match.group(3).replace(',', ''))
-            
+        started, done, first = START.search(line), END.search(line), TTFT.search(line)
+        now = time.time()
+        with self.lock:
+            if started:
+                rid, tokens, cached = map(count, started.groups())
+                used = {r['slot'] for r in self.active_requests.values()}
+                slot = next((i for i in range(1, self.max_lanes + 1) if i not in used), None)
+                self.active_requests[rid] = dict(id=rid, start_time=now, status='prefilling',
+                    slot=slot, input_tokens=tokens, cached_tokens=cached, output_tokens=0, tok_s=0)
+            elif first:
+                req = self.active_requests.get(int(first[1]))
+                if req:
+                    req.update(status='generating', ttft_ms=float(first[2]))
+            elif done:
+                rid, tokens, cached, output = map(count, done.groups()[1:])
+                req = self.active_requests.pop(rid, dict(id=rid, start_time=None, slot=None))
+                rate = RATE.search(line)
+                elapsed = now - req['start_time'] if req['start_time'] is not None else None
+                req.update(status='cancelled' if done[1]=='Cancelled' else 'completed',
+                           input_tokens=tokens, cached_tokens=cached, output_tokens=output,
+                           tok_s=float(rate[1]) if rate else None, end_time=now,
+                           duration_s=elapsed if elapsed and elapsed >= req.get('ttft_ms', 0)/1000 else None)
+                self.completed_requests.append(req)
+                del self.completed_requests[:-50]
+
+    def reconcile(self, active):
+        # Long generations are legitimate. Only reap stale requests on an idle server.
+        if active == 0:
             with self.lock:
-                self.active_requests[req_id] = {
-                    'id': req_id,
-                    'start_time': time.time(),
-                    'input_tokens': input_tokens,
-                    'cached_tokens': cached_tokens,
-                    'status': 'prefilling',
-                    'output_tokens': 0,
-                    'tok_s': 0,
-                }
-            return
-        
-        # Done line: "Done · request 185 · input 209,445 · cached 208,512 · output 326 · TTFT 0.2s · 271.5 tok/s · 4.3 tok/cycle"
-        done_match = re.search(
-            r'Done · request (\d+) · input ([\d,]+) · cached ([\d,]+) · output (\d+) ·.*?([\d.]+) tok/s',
-            line
-        )
-        if done_match:
-            req_id = int(done_match.group(1))
-            input_tokens = int(done_match.group(2).replace(',', ''))
-            cached_tokens = int(done_match.group(3).replace(',', ''))
-            output_tokens = int(done_match.group(4))
-            tok_s = float(done_match.group(5))
-            
-            with self.lock:
-                if req_id in self.active_requests:
-                    req = self.active_requests.pop(req_id)
-                    req['status'] = 'completed'
-                    req['output_tokens'] = output_tokens
-                    req['tok_s'] = tok_s
-                    req['end_time'] = time.time()
-                    req['duration_s'] = req['end_time'] - req['start_time']
-                    
-                    # Add to completed list (keep last 50)
-                    self.completed_requests.append(req)
-                    if len(self.completed_requests) > 50:
-                        self.completed_requests = self.completed_requests[-50:]
-            return
-        
-        # TTFT line: "TTFT of request 185: 186.371 ms: own prefill 185.581..."
-        ttft_match = re.search(r'TTFT of request (\d+): ([\d.]+) ms', line)
-        if ttft_match:
-            req_id = int(ttft_match.group(1))
-            ttft_ms = float(ttft_match.group(2))
-            
-            with self.lock:
-                if req_id in self.active_requests:
-                    self.active_requests[req_id]['status'] = 'generating'
-                    self.active_requests[req_id]['ttft_ms'] = ttft_ms
-            return
-    
+                self.active_requests = {k:r for k,r in self.active_requests.items()
+                                        if time.time() - r['start_time'] < 3}
+
     def get_active_requests(self):
-        """Get list of currently active requests with estimated progress."""
         with self.lock:
             now = time.time()
-            result = []
-            
-            for req_id, req in self.active_requests.items():
-                elapsed = now - req['start_time']
-                
-                # Estimate progress based on status
-                if req['status'] == 'prefilling':
-                    # Prefill progress: estimate based on input_tokens / prefill_speed
-                    # Splash prefill speed is ~5000-6000 tok/s
-                    estimated_progress = min(95, (elapsed * 5500) / req['input_tokens'] * 100) if req['input_tokens'] > 0 else 0
-                    processed_tokens = int(estimated_progress / 100 * req['input_tokens'])
-                    total_tokens = req['input_tokens']
-                    
-                elif req['status'] == 'generating':
-                    # Decode progress: we don't know max_tokens, so show elapsed time and current speed
-                    # Estimate tokens generated so far based on decode speed
-                    estimated_tokens = int(elapsed * 350)  # ~350 tok/s average
-                    processed_tokens = estimated_tokens
-                    total_tokens = estimated_tokens + 100  # Assume ~100 more tokens to go (rough estimate)
-                    estimated_progress = min(95, (estimated_tokens / total_tokens) * 100)
-                    
-                else:
-                    estimated_progress = 0
-                    processed_tokens = 0
-                    total_tokens = 0
-                
-                result.append({
-                    'id': req_id,
-                    'status': req['status'],
-                    'input_tokens': req['input_tokens'],
-                    'cached_tokens': req['cached_tokens'],
-                    'output_tokens': req.get('output_tokens', 0),
-                    'elapsed_s': elapsed,
-                    'tok_s': req.get('tok_s', 0),
-                    'ttft_ms': req.get('ttft_ms', 0),
-                    'estimated_progress': estimated_progress,
-                    'processed_tokens': processed_tokens,
-                    'total_tokens': total_tokens,
-                })
-            
-            return sorted(result, key=lambda x: x['id'])
-    
+            return [dict(r, elapsed_s=now-r['start_time']) for r in self.active_requests.values()]
+
     def get_recent_completed(self, limit=10):
-        """Get recently completed requests."""
         with self.lock:
             return self.completed_requests[-limit:]
-    
-    def tail_log(self):
-        """Tail the log file and parse new lines. Run in background thread."""
-        try:
-            with open(self.log_path, 'r') as f:
-                # Seek to end of file
-                f.seek(0, 2)
-                
-                while True:
-                    line = f.readline()
-                    if line:
-                        self.parse_log_line(line.strip())
-                    else:
-                        time.sleep(0.5)  # Poll every 500ms when no new lines
-        except FileNotFoundError:
-            print(f"Log file not found: {self.log_path}")
-        except Exception as e:
-            print(f"Error tailing log: {e}")
 
-# Global instance
+    def get_active_lanes(self):
+        with self.lock:
+            result = []
+            for req in self.get_active_requests():
+                decoding = req['status']=='generating'
+                rate = self.baseline_tok_s if decoding else 0
+                elapsed = req['elapsed_s']
+                result.append(dict(id=req['id'], slot=req['slot'], elapsed_s=elapsed,
+                                   status='decoding' if decoding else 'prefilling', estimated_tok_s=rate,
+                                   estimated_tokens=int(rate * max(0,elapsed-req.get('ttft_ms',0)/1000))))
+            for req in self.completed_requests[-10:]:
+                if req['end_time'] and time.time()-req['end_time'] < 2.5:
+                    result.append(dict(id=req['id'], slot=None, elapsed_s=req['duration_s'] or 0,
+                                       status='completed', estimated_tok_s=req['tok_s'],
+                                       estimated_tokens=req['output_tokens']))
+            return sorted(result, key=lambda row: row['slot'] or self.max_lanes+1)
+
+    def backfill(self, stream):
+        end = stream.seek(0, 2)
+        stream.seek(max(0, end - 512 * 1024))
+        history = RequestTracker(self.log_path)
+        for line in stream.read(end - stream.tell()).decode('utf-8', 'replace').splitlines():
+            history.parse_log_line(line)
+        with self.lock:
+            self.completed_requests = [dict(r, start_time=None, end_time=None, duration_s=None)
+                                       for r in history.completed_requests]
+
+    def tail_log(self):
+        initial = True
+        while True:
+            try:
+                with open(self.log_path, 'rb') as stream:
+                    if initial:
+                        self.backfill(stream)
+                        initial = False
+                    inode = os.fstat(stream.fileno()).st_ino
+                    while True:
+                        pos = stream.tell()
+                        line = stream.readline()
+                        if line.endswith(b'\n'):
+                            try:
+                                self.parse_log_line(line.decode('utf8', 'replace'))
+                            except ValueError:
+                                continue
+                        else:
+                            stream.seek(pos)
+                            state = os.stat(self.log_path)
+                            if state.st_ino != inode or state.st_size < pos:
+                                break
+                            time.sleep(.05)
+            except OSError:
+                time.sleep(2)
+
+
 _tracker = None
+_guard = threading.Lock()
+
 
 def get_tracker():
     global _tracker
-    if _tracker is None:
-        import os
-        log_path = os.path.expanduser("~/.omlx/staging/splash-prod-serve.log")
-        _tracker = RequestTracker(log_path)
-        
-        # Start tailing in background
-        thread = threading.Thread(target=_tracker.tail_log, daemon=True)
-        thread.start()
-    
-    return _tracker
+    with _guard:
+        if _tracker is None:
+            _tracker = RequestTracker(os.path.expanduser('~/.omlx/staging/splash-prod-serve.log'))
+            threading.Thread(target=_tracker.tail_log, daemon=True, name='serve-log').start()
+        return _tracker
