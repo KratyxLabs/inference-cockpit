@@ -25,6 +25,14 @@ class Collector:
     def refresh(self):
         self.wake.set()
 
+    def invalidate(self, upstream):
+        """Publish a boundary before the next server's first sample."""
+        with self.lock, self.changed:
+            self.latest = {'error': 'Collecting first snapshot', 'upstream': upstream}
+            self.seq += 1
+            self.changed.notify_all()
+            self.refresh()
+
     def stop(self):
         self.closed.set()
         self.refresh()

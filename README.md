@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.5.1
+# Inference Cockpit · v0.6.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -103,6 +103,13 @@ warning and continues).
 
 The **Clear** button in the UI resets only the *session* view; the full history
 and heatmap are preserved.
+
+The default `http://127.0.0.1:8000` keeps the original files. Other normalized
+URLs use independent `endpoints/<URL digest>/` directories under the JSON and
+SQLite roots. Aliases such as `localhost` are separate. Switching back restores
+that URL's history and counters. Older unpartitioned data stays in place; it
+cannot be reliably split by server after the fact. Local logs remain local.
+Changing servers during a benchmark returns 409; retry once it finishes.
 
 Older usage records without model IDs appear as **Unattributed**. Trends uses
 a separate seven-day SQLite store (`telemetry.sqlite3`) with numeric samples

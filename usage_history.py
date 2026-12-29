@@ -42,7 +42,14 @@ def _write_json(path, obj):
 
 
 class UsageHistory:
-    def __init__(self, max_samples=100000):
+    def __init__(self, max_samples=100000, *, namespace=None, flush_at_exit=True):
+        def scoped(path):
+            if namespace is None:
+                return path
+            return os.path.join(os.path.dirname(path), 'endpoints', namespace, os.path.basename(path))
+        self.history_path = scoped(USAGE_HISTORY_PATH)
+        self.session_path = scoped(SESSION_STATE_PATH)
+        self.baseline_path = scoped(BASELINE_STATE_PATH)
         self.lock = threading.Lock()
         self.max_samples = max_samples
 
@@ -68,7 +75,8 @@ class UsageHistory:
         self.load_alltime()
 
         # Flush on shutdown so nothing is lost when the dashboard is restarted.
-        atexit.register(self._flush)
+        if flush_at_exit:
+            atexit.register(self._flush)
 
     @staticmethod
     def _is_restart(prev_raw, raw):
@@ -345,8 +353,8 @@ class UsageHistory:
     def save_alltime(self):
         """Persist all-time delta samples to disk."""
         try:
-            self._ensure_parent_dir(USAGE_HISTORY_PATH)
-            _write_json(USAGE_HISTORY_PATH, self.alltime_samples)
+            self._ensure_parent_dir(self.history_path)
+            _write_json(self.history_path, self.alltime_samples)
         except Exception as e:
             print(f"Failed to save usage history: {e}")
 
@@ -362,15 +370,15 @@ class UsageHistory:
             if self._prev_raw is None:
                 return
             payload = {'raw': dict(self._prev_raw), 'timestamp': time.time(), 'source': self._source}
-            self._ensure_parent_dir(BASELINE_STATE_PATH)
-            _write_json(BASELINE_STATE_PATH, payload)
+            self._ensure_parent_dir(self.baseline_path)
+            _write_json(self.baseline_path, payload)
         except Exception as e:
             print(f"Failed to save counter baseline: {e}")
 
     def load_baseline(self):
         """Restore the raw-counter baseline from disk (survives restarts)."""
         try:
-            with open(BASELINE_STATE_PATH, 'r') as f:
+            with open(self.baseline_path, 'r') as f:
                 payload = json.load(f)
             raw = payload.get('raw')
             if isinstance(raw, dict) and all(f in raw for f in FIELDS):
@@ -393,7 +401,7 @@ class UsageHistory:
         snapshots (not deltas) and cannot be safely converted, so it is never
         loaded — we start all-time fresh rather than show phantom numbers."""
         try:
-            with open(USAGE_HISTORY_PATH, 'r') as f:
+            with open(self.history_path, 'r') as f:
                 data = json.load(f)
             if isinstance(data, list):
                 self.alltime_samples = data
@@ -418,15 +426,15 @@ class UsageHistory:
                 'session_totals': self.session_totals,
                 'session_requests': self.session_requests,
             }
-            self._ensure_parent_dir(SESSION_STATE_PATH)
-            _write_json(SESSION_STATE_PATH, state)
+            self._ensure_parent_dir(self.session_path)
+            _write_json(self.session_path, state)
         except Exception as e:
             print(f"Failed to save session state: {e}")
 
     def load_session_state(self):
         """Restore session totals from disk (survives dashboard restarts)."""
         try:
-            with open(SESSION_STATE_PATH, 'r') as f:
+            with open(self.session_path, 'r') as f:
                 state = json.load(f)
             self.session_start = state.get('session_start', time.time())
             self.session_totals = state.get('session_totals', {f: 0 for f in FIELDS})

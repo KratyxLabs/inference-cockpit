@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Separate usage, session totals, counter baselines, Trends and benchmark history by normalized upstream URL. Switching back reopens the previous files. Endpoint changes wait for an idle benchmark and invalidate stale dashboard samples.
+
 ## 0.5.1
 
 - History filters use recorded models even when the live inventory is empty.

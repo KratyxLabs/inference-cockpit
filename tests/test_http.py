@@ -54,14 +54,20 @@ class HTTPTests(unittest.TestCase):
         c.collect_once()
         with patch.object(app, 'collector', c), patch.object(app, 'get_active_run', return_value=None), \
                 patch.object(app, 'start_benchmark', return_value='fixture') as start, \
-                patch.object(app, 'archive') as store:
+                patch.object(app, 'storage') as store:
             for body in (b'{', b'{}'):
                 self.assertEqual(post(body).status, 400)
             start.assert_not_called()
-            store.watch.side_effect = ValueError('private path')
+            store.archive.watch.side_effect = ValueError('private path')
             response = post(b'{"prompt_lengths":[1024]}')
             self.assertEqual(response.status, 500)
             self.assertNotIn(b'private', response.read())
+
+    def test_other_endpoint_run_is_not_visible(self):
+        from bench_engine import BenchmarkRun
+        run = BenchmarkRun('private', upstream='http://other.invalid:8000')
+        with patch.object(app, 'get_run', return_value=run):
+            self.assertEqual(self.get('/api/bench/status?id=private').status, 404)
 
     def test_assets(self):
         page = self.get('/').read()

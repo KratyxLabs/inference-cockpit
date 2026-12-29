@@ -19,7 +19,7 @@ from agent_usage import summarize
 from telemetry import Store
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from usage_history import get_usage_history
+from usage_history import UsageHistory
 from request_tracker import get_tracker
 from providers import get_provider
 from providers.ollama_provider import OllamaProvider
@@ -49,13 +49,14 @@ def get_dashboard_data():
     usage-history accumulation, request/lane tracking, and per-lane speed.
     """
     data = PROVIDER.collect()
+    data['upstream'] = PROVIDER.upstream
     if data.get('error'):
         return data
 
     token_metrics = data.get('token_metrics', {})
 
     # Usage history (persisted delta accumulator; survives server restarts)
-    usage = get_usage_history()
+    usage = storage.usage
     usage.add_sample(
         requests_completed=data.get('requests_completed', 0),
         prompt_tokens=token_metrics.get('prompt_tokens', 0),
@@ -106,7 +107,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.5.1'
+__version__ = '0.6.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -2488,6 +2489,7 @@ async function tick(snapshot) {
   try {
     updateScopeButtons();
     const d = snapshot || await (await fetch('/api/data')).json();
+    if (d.upstream && d.upstream !== UPSTREAM_URL) return location.reload();
     graphite.render(d.error ? null : d);
     respReceived = true;
     if (d.error) {
@@ -3147,7 +3149,25 @@ ALLOWED_ORIGINS = {f'http://{h}' for h in ALLOWED_HOSTS}
 MAX_BODY_BYTES = 16 * 1024 * 1024  # chat requests can carry long contexts
 
 
-collector = store = archive = None
+class EndpointStorage:
+    """Only the original local URL owns the legacy, unpartitioned files."""
+    def __init__(self, root, upstream):
+        from hashlib import sha256
+        self.root = root
+        namespace = None
+        if upstream != cockpit_settings.DEFAULT_UPSTREAM:
+            namespace = sha256(upstream.encode()).hexdigest()
+            root = root / 'endpoints' / namespace
+        root.mkdir(parents=True, mode=0o700, exist_ok=True)
+        # Samples flush synchronously. Never register retired instances at exit:
+        # a stale callback could overwrite newer history on switching back.
+        self.usage = UsageHistory(namespace=namespace, flush_at_exit=False)
+        self.archive = Archive(root / 'benchmarks.sqlite3')
+        self.store = Store(str(root / 'telemetry.sqlite3'))
+
+
+collector = storage = None
+storage_lock = threading.RLock()
 bench_lock = threading.Lock()
 
 
@@ -3187,9 +3207,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     raise ValueError
             except ValueError:
                 return self._deny(400, 'Invalid sample timestamp')
-            return self._send_json(200, store.range_requests(start, start + seconds / 180, model or None))
+            with storage_lock:
+                rows = storage.store.range_requests(start, start + seconds / 180, model or None)
+            return self._send_json(200, rows)
         try:
-            result = store.query(seconds, now, model or None)
+            with storage_lock:
+                result = storage.store.query(seconds, now, model or None)
         except Exception:
             return self._deny(503, 'Telemetry storage unavailable')
         return self._send_json(200, result)
@@ -3242,11 +3265,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == '/api/settings':
             return self._save_settings(self.rfile.read(content_length))
         if self.path == '/api/clear-stats':
-            # Clear usage history
-            from usage_history import get_usage_history
-            usage = get_usage_history()
-            usage.clear_session()
-            collector.refresh()
+            with collector.lock:
+                storage.usage.clear_session()
+                collector.refresh()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -3269,7 +3290,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     model_name = data['model']
                     bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
                     try:
-                        archive.watch(get_run(bench_id), model_name)
+                        storage.archive.watch(get_run(bench_id), model_name)
                     except Exception:
                         return self._send_json(500, {'bench_id': bench_id,
                             'error': 'Benchmark started but archive tracking failed'})
@@ -3367,22 +3388,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode())
 
     def _save_settings(self, body):
+        global storage
         try:
             payload = json.loads(body or b'{}')
-            upstream = cockpit_settings.save_upstream(payload.get('upstream'))
+            upstream = cockpit_settings.normalize_upstream(payload.get('upstream'))
         except (ValueError, AttributeError) as e:
             return self._send_json(400, {'error': str(e)})
-        except OSError as e:
-            return self._send_json(500, {'error': f'Could not save settings: {e}'})
-        with collector.lock:
-            if upstream != PROVIDER.upstream:
+        with bench_lock, collector.lock, storage_lock:
+            changing = upstream != PROVIDER.upstream
+            if changing and get_active_run():
+                return self._send_json(409, {'error': 'Wait for the active benchmark to finish'})
+            candidate = None
+            try:
+                if changing:
+                    candidate = EndpointStorage(storage.root, upstream)
+                cockpit_settings.save_upstream(upstream)
+            except Exception:
+                if candidate:
+                    candidate.store.close()
+                return self._send_json(500, {'error': 'Could not prepare endpoint storage or save settings'})
+            if changing:
+                previous, storage = storage, candidate
                 PROVIDER.upstream = upstream
                 PROVIDER._speed_samples.clear()
                 PROVIDER._decode_rate_window.clear()
                 PROVIDER._last_decode_sample = None
-                collector.refresh()
-        with collector.lock:
-            reachable = bool(PROVIDER._fetch_json(PROVIDER.upstream + '/status'))
+                collector.invalidate(upstream)
+                previous.store.close()
+        reachable = bool(PROVIDER._fetch_json(upstream + '/status'))
         return self._send_json(200, {'upstream': upstream, 'reachable': reachable})
 
     def do_GET(self):
@@ -3407,7 +3440,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == '/api/events':
             return self._stream()
         if self.path == '/api/bench/history':
-            return self._send_json(200, archive.history())
+            return self._send_json(200, storage.archive.history())
         if self.path == '/api/data':
             return self._send_json(200, collector.snapshot(0, 5)[1])
         elif self.path == '/api/system-memory':
@@ -3576,7 +3609,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             bench_id = params.get('id', [''])[0]
             
             run = get_run(bench_id) if bench_id else get_active_run()
-            if not run:
+            if not run or run.upstream != PROVIDER.upstream:
                 self.send_response(404)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
@@ -3644,13 +3677,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
 def main():
-    global collector, store, archive
+    global collector, storage
     server = ThreadingHTTPServer(('127.0.0.1', PORT), DashboardHandler)
     folder = Path(os.getenv('COCKPIT_DATA_DIR', '~/.inference-cockpit')).expanduser()
-    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-    store = Store(str(folder / 'telemetry.sqlite3'))
-    archive = Archive(folder / 'benchmarks.sqlite3')
-    collector = Collector(get_dashboard_data, store.record)
+    storage = EndpointStorage(folder, PROVIDER.upstream)
+    collector = Collector(get_dashboard_data, lambda data, now: storage.store.record(data, now))
     collector.start()
     print(f"Inference Cockpit on http://127.0.0.1:{PORT}")
     print(f"Provider: {PROVIDER.name}  Upstream: {PROVIDER.upstream}")

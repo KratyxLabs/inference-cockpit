@@ -166,6 +166,7 @@ class BenchmarkRun:
     batch_results: list = field(default_factory=list)
     error_message: str = ""
     config: dict = field(default_factory=dict)
+    upstream: str = ''
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _done_event: threading.Event = field(default_factory=threading.Event)
 
@@ -594,7 +595,7 @@ def start_benchmark(config: dict, upstream: str, model: str) -> str:
     """Start a benchmark run and return the bench_id."""
     cleanup_old_runs()
     run = create_run(config)
-    
+    run.upstream = upstream
     thread = threading.Thread(
         target=run_benchmark,
         args=(run.bench_id, upstream, model),
