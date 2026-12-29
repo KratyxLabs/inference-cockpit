@@ -1,70 +1,18 @@
 # Inference Cockpit · v0.14.0
 
-A live web dashboard for monitoring a local LLM inference server — requests,
-token throughput, cache efficiency, memory pressure, scheduler lanes, and
-persisted usage history with an hourly heatmap.
+Monitor a local LLM server from your browser. See how long requests wait for
+their first token, how fast the model generates, and how much memory is left
+before you try a larger batch.
 
-Stdlib-only Python: **no runtime dependencies.** Run `dashboard.py` from a
-complete checkout without building, or install the wheel. Splash provides full telemetry. The configured server is identified by
-its API responses, not its port. If Splash status is absent, Cockpit checks
-Ollama tags and then OpenAI-compatible `/v1/models` on that same endpoint.
-These fallbacks provide inventory only: no chat, benchmarks or process controls.
-A model list does not indicate that a model is loaded.
-**Servers** can also inspect the local Ollama inventory at `127.0.0.1:11434`.
-It does not load Ollama models, benchmark them, or switch your inference endpoint.
-`GET /api/servers` lists each adapter's allowed capabilities independently of
-current readiness. Process controls are local Splash only; read-only mode
-removes controls, chat and benchmark execution.
+**Python 3.9+ · Standard library only · MIT**
 
-Graphite is the default for new browsers. Existing layout preferences are preserved.
+[Quick start](#quick-start) · [Download the 24-second demo (MP4)](https://raw.githubusercontent.com/KratyxLabs/inference-cockpit/main/docs/media/tour.mp4) · [Server support](#server-support) · [Changelog](CHANGELOG.md)
 
-- **Trends** — select a time window and model. Select a chart point to see
-  requests that finished in that interval. First-token p50/p95/p99 exclude
-  cancelled requests. Timing bars split time to first token from remaining
-  elapsed time, not measured scheduler, prefill and decode stages.
-- **Benchmark Lab** — compare repeated trials using completion tokens per
-  wall-clock second. Decode-only rates exclude startup and are not a measure
-  of end-to-end capacity. Compare the same prompt and generation settings.
-  Counts may be estimates when an upstream omits usage.
-- **Agents** — read-only changes in local Hermes counters, sampled every 30
-  seconds while this view is open. Coverage is shown per profile. Only complete
-  intervals within the window count; gaps over 90 seconds start a new baseline.
-  Observations are in memory and reset on endpoint change or dashboard restart.
-  **Active record totals** retains the older last-seen filter, which can include
-  earlier usage. Neither mode identifies individual request owners.
+![Graphite Overview with recent generation speeds, system health, separate inference and host memory gauges, and execution lanes](docs/media/overview.png)
 
-## Reading memory
-
-The engine budget is a ceiling, not necessarily reserved physical memory.
-Charged bytes differ from the engine's actual allocation. The adjacent RAM bar
-always describes the dashboard host, not a remote inference server. On a local
-Apple M-series host, estimated other use subtracts reported current engine use
-from host use when consistent. Do not use this breakdown across port forwards.
-Linux uses MemAvailable; macOS estimates available RAM from free plus inactive
-pages. Free is a subset, not extra capacity. Missing counters display a dash.
-
-## What it shows
-
-- **Live stats** — requests, prefill/output tokens, cache efficiency, memory
-  pressure, thermal state, scheduler queue/prefill/decode counts.
-- **Usage History** — request/token accumulation persisted across server
-  restarts, with period views (Today, Yesterday, 7/30/90 Days, This Month,
-  Session, All Time) and an hourly token heatmap.
-- **Rolling speed averages** — prefill and decode tok/s over a 5-minute window.
-- **Per-lane tracking** — active decode lanes, batch width, per-lane speed.
-- **Memory breakdown** — memory-governor accounts, KV capacity, headroom, and
-  system (non-server) memory context.
-
-## Requirements
-
-- **Python 3.9+** (stdlib only — no `pip install` needed)
-- A running inference server that exposes these endpoints:
-  - `GET /status` — server state as JSON
-  - `GET /metrics` — Prometheus-style text metrics
-  - `GET /v1/models` — OpenAI-compatible model list
-- **macOS** is the primary target (the system-memory panel uses `vm_stat` /
-  `sysctl`). Linux is supported via `/proc/meminfo`; other platforms fall back
-  to `psutil` if installed, otherwise the system-memory panel shows unavailable.
+The [captioned walkthrough](docs/media/tour.mp4) uses a running Splash server.
+It covers memory (0:00), the one-hour performance view (0:06), a saved benchmark
+(0:12), and light mode (0:18). The readings are examples from one installation.
 
 ## Quick start
 
@@ -74,16 +22,84 @@ cd inference-cockpit
 python3 dashboard.py
 ```
 
-Then open **http://127.0.0.1:8590**.
+Open [http://127.0.0.1:8590](http://127.0.0.1:8590) and check **Servers**.
+Cockpit does not install an inference engine or load a model for you.
 
 By default the dashboard connects to a server at `http://127.0.0.1:8000`. If
 yours runs elsewhere, set `SPLASH_UPSTREAM`:
 
 ```bash
-SPLASH_UPSTREAM=http://192.168.1.50:8000 python3 dashboard.py
+SPLASH_UPSTREAM=http://127.0.0.1:8001 python3 dashboard.py
 ```
 
-### Optional offline install (macOS/Linux)
+A URL saved in **Settings** takes precedence over `SPLASH_UPSTREAM`.
+For a monitoring-only session, start with `COCKPIT_READ_ONLY=1 python3 dashboard.py`.
+
+## Server support
+
+Cockpit checks API responses at the configured address. The port alone does
+not identify an engine. Use the server base URL without a `/v1` suffix.
+
+| Server | What Cockpit checks | What you can do |
+| --- | --- | --- |
+| Splash | Splash `/status` schema, `/metrics` and `/v1/models` | Monitor live telemetry and history, run benchmarks and open Chat when enabled. |
+| Ollama | `/api/version` and `/api/tags` | Browse model inventory. |
+| OpenAI-compatible | `/v1/models` | Browse reported model IDs. |
+
+An inventory entry does not mean the model is loaded. **Servers** also checks
+an optional Ollama address (`COCKPIT_OLLAMA_URL`) without changing the primary
+server. `GET /api/servers` reports allowed actions. Restart and unload require
+explicit local macOS service configuration. See [Configuration](#configuration).
+
+## Reading the dashboard
+
+### Overview: can another request fit?
+
+The inference budget is a ceiling. **Headroom** is what the engine can still
+charge against that ceiling. It is not free system RAM. The engine's actual
+allocation can differ from its budget charge.
+
+The adjacent gauge measures the computer running Cockpit. On local Apple
+M-series systems, Cockpit estimates other use by subtracting the engine's
+reported usage when the figures are consistent. Don't use this estimate through
+port forwarding. macOS availability includes free and inactive pages. Linux
+uses `MemAvailable` from `/proc/meminfo`. Free memory is already part of the
+available amount. Missing readings appear as a dash.
+
+### Performance: why did requests slow down?
+
+Select a time window and model. Compare the 95th percentile of time to first
+token (TTFT) with queue depth, then select a chart point to inspect requests
+in that interval. Cancelled requests don't count toward TTFT percentiles.
+The bars show time before and after the first token, not separate measurements
+of scheduling, prefill and decoding.
+
+![One hour of throughput, cache hits, queue depth, active requests, memory headroom and first-token latency](docs/media/performance.png)
+
+### Benchmarks: is a larger batch worth it?
+
+In this single trial, four concurrent requests produced **467.1 tokens/s** in
+aggregate versus **242.5 tokens/s** for one request at the same prompt length.
+The first token also took longer: 330.0 ms versus 149.4 ms. A batch that helps
+an offline job may feel slower in chat.
+
+![Saved benchmark showing wall-clock throughput, first-token latency and elapsed time across prompt lengths and batch sizes](docs/media/benchmarks.png)
+
+Use **Wall tok/s** for end-to-end throughput. Decode-only speed excludes
+startup. Repeat trials with matching prompt lengths, generation length, batch,
+profile and warmup before drawing conclusions. Token counts can be estimates
+when the server omits usage. Export results as JSON or CSV.
+
+### History and agents
+
+**History** tracks request and token totals across restarts and shows activity
+by hour. **Agents** optionally samples local Hermes counters every 30 seconds
+while the view is open. Only complete intervals count. Gaps over 90 seconds
+start a new baseline, and restarting Cockpit or changing servers clears these
+observations. Active record totals can include earlier usage. Neither mode
+identifies which agent owned an individual request.
+
+## Optional offline install (macOS/Linux)
 
 From the directory containing the wheel, use a dedicated virtual environment:
 
@@ -99,14 +115,9 @@ Installation does not register a background service or start an inference server
 To uninstall, use `~/.venvs/inference-cockpit/bin/python -m pip uninstall inference-cockpit`.
 This leaves settings and history intact.
 
-### First-run checks
+### Layout and keyboard navigation
 
-Open **Servers** to verify the primary address, detected provider and permitted
-operations. With no inference server, host memory still works. A dash means no
-measurement, not zero. For an inventory-only connection, use **Models** rather
-than expecting generation rates. Hermes and request logs are optional.
-
-Graphite is the default layout. On small screens, open Navigation with Enter,
+Graphite is the default layout for new browsers. On small screens, open Navigation with Enter,
 use Tab to move between controls, and Escape to close it. Selecting a destination
 moves keyboard focus to its heading. Layout and color choices persist per browser.
 
@@ -119,7 +130,8 @@ samples; event stream writes retain their separate 10-second timeout.
 The inference server URL can be changed in the dashboard under **Settings →
 Inference server URL** (a full URL like `http://127.0.0.1:8001`, or just a port
 like `8001`). It is saved to `cockpit-settings.json` in the state directory and used
-by every panel, the benchmarks and the Chat view.
+by the primary connection. If a stale tab returns HTTP 409 after a server
+change, reload and confirm the target before trying again.
 
 | Env var | Default | Meaning |
 |---|---|---|
