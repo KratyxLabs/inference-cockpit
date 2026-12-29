@@ -31,6 +31,10 @@ class SplashProvider(InferenceServerProvider):
         self.upstream = upstream or os.environ.get('SPLASH_UPSTREAM', 'http://127.0.0.1:8000')
         # Rolling speed samples: (timestamp, prefill_tps, gen_tps)
         self._speed_samples = deque(maxlen=1000)
+        # Live decode-rate derivation: previous cumulative token sample and a
+        # short (delta, tokens) window for smoothing (see collect()).
+        self._last_decode_sample = None
+        self._decode_rate_window = deque(maxlen=16)
 
     # ---- low-level fetch helpers -------------------------------------------
 
@@ -249,11 +253,41 @@ class SplashProvider(InferenceServerProvider):
         data['batch_widths'] = scheduler.get('decode_batches_by_width', {})
         data['active_request_count'] = len(status.get('active_requests', []))
 
-        # Current decode batch (for per-lane speed updates)
+        # Current decode throughput (for the Active Models card + lane baseline).
+        # Splash's /status exposes NO live "current_decode_batch" object — only
+        # cumulative counters (decode_output_tokens / decode_wall_ms). Derive the
+        # live rate from the delta of decode_output_tokens between collect()
+        # calls (dashboard polls ~2s), smoothed over a short window. Returns 0
+        # when idle; the UI gates display on active lanes anyway.
         metrics = status.get('metrics', {})
-        current_decode = metrics.get('current_decode_batch', {})
-        data['_current_batch_width'] = current_decode.get('width', 1)
-        data['_current_batch_tps'] = current_decode.get('tokens_per_second', 0)
+        decode_tokens = metrics.get('decode_output_tokens', 0)
+        now = time.time()
+        if self._last_decode_sample is not None:
+            prev_t, prev_tokens = self._last_decode_sample
+            dt = now - prev_t
+            d_tokens = decode_tokens - prev_tokens
+            if d_tokens < 0:
+                # Counter reset (server restart) — drop stale samples
+                self._decode_rate_window.clear()
+            elif dt > 0:
+                self._decode_rate_window.append((now, dt, d_tokens))
+        self._last_decode_sample = (now, decode_tokens)
+        # Keep only the last ~10s of samples to dampen jitter
+        self._decode_rate_window = deque(
+            ((t, dt, tk) for t, dt, tk in self._decode_rate_window if t >= now - 10),
+            maxlen=16)
+        if self._decode_rate_window:
+            win_dt = sum(dt for _, dt, _ in self._decode_rate_window)
+            win_tk = sum(tk for _, _, tk in self._decode_rate_window)
+            live_tps = win_tk / win_dt if win_dt > 0 else 0
+        else:
+            # First sample since dashboard start: no delta yet — use the
+            # cumulative decode average as a provisional value.
+            live_tps = metrics.get('decode_tokens_per_second', 0)
+        data['_current_batch_tps'] = live_tps
+        # Current decode batch width: requests in the decode phase are the only
+        # live width signal /status exposes (decode_batches_by_width is history).
+        data['_current_batch_width'] = max(1, int(scheduler.get('decoding', 0) or 0))
 
         # Loop health
         loop = status.get('loop', {})
