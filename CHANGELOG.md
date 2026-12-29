@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Agents shows observed counter changes and per-profile coverage. Select Active record totals for the previous last-seen view. No session IDs are written to disk or returned by the dashboard.
+
 ## 0.6.0
 
 - Separate usage, session totals, counter baselines, Trends and benchmark history by normalized upstream URL. Switching back reopens the previous files. Endpoint changes wait for an idle benchmark and invalidate stale dashboard samples.

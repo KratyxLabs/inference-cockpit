@@ -71,19 +71,29 @@ const graphite = (() => {
   let profileSeq=0;
   async function loadAgents() {
     const seq=++profileSeq;
+    const mode=el('mode').value;
+    put('method',mode==='observed' ? 'Counter changes observed every 30 seconds while this view is open. Coverage resets on restart or server change.' : 'Entire records active in this window, including earlier activity.');
     put('profiles','Reading local counters…');
     try {
-      const response=await fetch('/api/agents?hours='+el('hours').value,{cache:'no-store'});
+      const response=await fetch('/api/agents?mode='+mode+'&hours='+el('hours').value,{cache:'no-store'});
       if (!response.ok) throw Error();
       const {profiles,unavailable}=await response.json();
       if(seq!==profileSeq) return;
       const peak=Math.max(1,...profiles.map(r=>r.output));
       const fields={calls:'API calls',input:'Fresh input',cached:'Cache reads',output:'Output',reasoning:'Reasoning'};
-      el('profiles').innerHTML=profiles.map(r=>`<article><div><strong>${escapeHtml(r.name)}</strong><div class="g-share" style="width:${100*r.output/peak}%"></div></div>${Object.entries(fields).map(([k,label])=>`<div><small>${label}</small>${number(r[k])}</div>`).join('')}</article>`).join('')||'No local Hermes usage records found.';
+      el('profiles').innerHTML=profiles.map(r=>{
+        const waiting=mode==='observed' && !r.intervals;
+        const coverage=mode==='records' ? '' : `<small>${waiting?'Sampling…':number(r.seconds)+'s observed'}</small>`;
+        const counts=Object.entries(fields).map(([k,label])=>`<div><small>${label}</small>${waiting?'—':number(r[k])}</div>`).join('');
+        return `<article><div><strong>${escapeHtml(r.name)}</strong>${coverage}<div class="g-share" style="width:${100*r.output/peak}%"></div></div>${counts}</article>`;
+      }).join('')||'No local Hermes usage records found.';
       if (unavailable) el('profiles').append(`${unavailable} profile databases unavailable.`);
     } catch {if(seq===profileSeq) put('profiles','Cannot read usage counters.');}
   }
-  el('hours').onchange=loadAgents;
+  el('hours').onchange=el('mode').onchange=loadAgents;
+  setInterval(()=>{
+    if(active() && page==='agents' && el('mode').value==='observed') loadAgents();
+  },30000);
   function inspect(r) {
     if (!r) return;
     const detail = [['Status',r.status],['Input tokens',number(r.input_tokens)],['Cached tokens',number(r.cached_tokens)],

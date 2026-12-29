@@ -27,6 +27,15 @@ def check(browser, width, height):
             .filter(e=>e.clientWidth && (e===document.documentElement ? e.scrollWidth>innerWidth :
               e.getBoundingClientRect().right>innerWidth+1 && !e.closest('#g-side,[hidden]')))
             .map(e=>e.id||e.tagName)''')
+        if view == 'agents':
+            expect(page.locator('#g-profiles')).not_to_contain_text('Reading local counters')
+            expect(page.locator('#g-profiles')).not_to_contain_text('Cannot read')
+            expect(page.locator('#g-method')).to_contain_text('observed')
+            page.select_option('#g-mode', 'records')
+            expect(page.locator('#g-method')).to_contain_text('earlier activity')
+            page.select_option('#g-hours', '1')
+            page.select_option('#g-mode', 'observed')
+            expect(page.locator('#g-method')).to_contain_text('observed')
         if overflow:
             errors.append((view, overflow))
     if menu.is_visible():

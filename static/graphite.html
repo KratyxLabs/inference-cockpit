@@ -42,7 +42,8 @@
   <section id="g-trends" hidden></section>
   <section id="g-agents" class="g-panel">
     <div class="g-flex"><h2>Local agent usage</h2><select id="g-hours" aria-label="Session activity window"><option value="1">Last hour</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option></select></div>
-    <p>Hermes usage records active in this window on the configured endpoint. Counts include the entire matching record, even if it started earlier.</p>
+    <select id="g-mode" aria-label="Counting method"><option value="observed">Observed changes</option><option value="records">Active record totals</option></select>
+    <p id="g-method">Only changes observed while this view is open. Sampling every 30 seconds.</p>
     <div id="g-profiles"></div><p>Reasoning is part of output. Calls are recorded by the client, not matched to individual Splash requests.</p>
   </section>
   <dialog id="g-dialog"><form method="dialog"><button aria-label="Close">×</button></form><div id="g-info"></div></dialog>

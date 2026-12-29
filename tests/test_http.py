@@ -69,6 +69,13 @@ class HTTPTests(unittest.TestCase):
         with patch.object(app, 'get_run', return_value=run):
             self.assertEqual(self.get('/api/bench/status?id=private').status, 404)
 
+    def test_observed_agents(self):
+        with patch.object(app, 'storage') as storage:
+            storage.agents.report.return_value = {'mode': 'observed', 'profiles': []}
+            self.assertEqual(json.load(self.get('/api/agents?mode=observed'))['mode'], 'observed')
+            storage.agents.sample.assert_called_once()
+            self.assertEqual(self.get('/api/agents?mode=bad').status, 400)
+
     def test_assets(self):
         page = self.get('/').read()
         for value in [b'g-trends', b'/api/events', b'/api/bench/history']:

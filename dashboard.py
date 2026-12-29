@@ -15,7 +15,7 @@ import threading
 from urllib.parse import urlsplit, parse_qs as query_params
 from collector import Collector
 from archive import Archive, validate
-from agent_usage import summarize
+from agent_usage import AgentMeter, summarize
 from telemetry import Store
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -107,7 +107,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.6.0'
+__version__ = '0.7.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -3162,6 +3162,7 @@ class EndpointStorage:
         # Samples flush synchronously. Never register retired instances at exit:
         # a stale callback could overwrite newer history on switching back.
         self.usage = UsageHistory(namespace=namespace, flush_at_exit=False)
+        self.agents = AgentMeter(Path.home() / '.hermes', upstream)
         self.archive = Archive(root / 'benchmarks.sqlite3')
         self.store = Store(str(root / 'telemetry.sqlite3'))
 
@@ -3428,11 +3429,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if urlsplit(self.path).path == '/api/telemetry':
             return self._trends()
         if urlsplit(self.path).path == '/api/agents':
-            window = query_params(urlsplit(self.path).query).get('hours',['24'])[0]
-            if window not in ('1','24','168'):
-                return self._deny(400, 'Invalid time window')
-            root = Path.home() / '.hermes'
-            return self._send_json(200, summarize(root, PROVIDER.upstream, time.time()-int(window)*3600))
+            params = query_params(urlsplit(self.path).query)
+            window = params.get('hours', ['24'])[0]
+            mode = params.get('mode', ['records'])[0]
+            if window not in ('1', '24', '168') or mode not in ('records', 'observed'):
+                return self._deny(400, 'Invalid time window or counting method')
+            now = time.time()
+            since = now - int(window) * 3600
+            if mode == 'observed':
+                meter = storage.agents
+                meter.sample(now)
+                return self._send_json(200, meter.report(since))
+            return self._send_json(200, summarize(Path.home() / '.hermes', PROVIDER.upstream, since))
         if self.path == '/api/servers':
             data = collector.snapshot()[1]
             splash = {key:data.get(key) for key in ('ready','model','requests_active','schema_version','uptime_s')}

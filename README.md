@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.6.0
+# Inference Cockpit · v0.7.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -19,9 +19,12 @@ Graphite is the default for new browsers. Existing layout preferences are preser
   wall-clock second. Decode-only rates exclude startup and are not a measure
   of end-to-end capacity. Compare the same prompt and generation settings.
   Counts may be estimates when an upstream omits usage.
-- **Agents** — optional read-only summaries from local Hermes profiles matching
-  the configured endpoint. The activity window filters records by last seen;
-  totals can span earlier activity. These are not individual request owners.
+- **Agents** — read-only changes in local Hermes counters, sampled every 30
+  seconds while this view is open. Coverage is shown per profile. Only complete
+  intervals within the window count; gaps over 90 seconds start a new baseline.
+  Observations are in memory and reset on endpoint change or dashboard restart.
+  **Active record totals** retains the older last-seen filter, which can include
+  earlier usage. Neither mode identifies individual request owners.
 
 ## What it shows
 
