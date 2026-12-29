@@ -123,7 +123,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.9.1'
+__version__ = '0.9.2'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -3198,6 +3198,10 @@ endpoint_epoch = os.urandom(16).hex()
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
+    # StreamRequestHandler applies this before reading the request line. It limits
+    # idle socket I/O, not the lifetime of an event stream or upstream operation.
+    timeout = 15
+
     def _stream(self):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')

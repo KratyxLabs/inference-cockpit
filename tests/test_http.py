@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 import unittest
 from http.client import HTTPConnection
@@ -30,6 +31,37 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(json.loads(stream.readline()[6:]), c.latest)
             c.closed.set()
             c.refresh()
+
+    def test_idle_requests_expire_while_events_keep_streaming(self):
+        # Scale the production idle limit down without enabling it if absent.
+        limit = app.DashboardHandler.timeout
+        self.assertIsNotNone(limit, 'unbounded client socket lifetime')
+        self.assertGreater(limit, 0)
+        self.assertLessEqual(limit, 30)
+        c = Collector(lambda: {'sample': c.seq + 1}, lambda data, t: None)
+        c.collect_once()
+        with patch.object(app.DashboardHandler, 'timeout', 0.25), patch.object(app, 'collector', c), \
+                patch.object(app, 'READ_ONLY', False), patch.object(app.DashboardHandler, '_save_settings') as save:
+            try:
+                stream = self.get('/api/events')
+                self.assertEqual(json.loads(stream.readline()[6:])['sample'], 1)
+                self.assertEqual(stream.readline(), b'\n')
+                with socket.create_connection(self.server.server_address, timeout=2) as headers, \
+                        socket.create_connection(self.server.server_address, timeout=2) as body:
+                    headers.sendall(b'GET /api/data HTTP/1.1\r\nHost: ')
+                    payload = b'{"upstream":"8000"}'
+                    body.sendall((f'POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{app.PORT}\r\n'
+                                  f'Content-Length: {len(payload) + 1}\r\n\r\n').encode() + payload)
+                    self.assertEqual(headers.recv(1), b'')
+                    self.assertEqual(body.recv(1), b'')
+                save.assert_not_called()
+                c.collect_once()
+                self.assertEqual(json.loads(stream.readline()[6:])['sample'], 2)
+                self.assertEqual(json.load(self.get('/api/data'))['sample'], 2)
+            finally:
+                c.closed.set()
+                with c.changed:
+                    c.changed.notify_all()
 
     def test_invalid_interval(self):
         self.assertEqual(self.get('/api/telemetry?seconds=99999999').status, 400)

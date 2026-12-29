@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- Close idle connections during request headers and uploads after 15 seconds without progress. Partial uploads are discarded. Event streams retain their own write timeout.
+
 ## 0.9.1
 
 - Slow clients reading error responses no longer hold shared dashboard locks. Settings, benchmark and chat uploads that end before their declared length are rejected, even if the bytes received are valid JSON.
