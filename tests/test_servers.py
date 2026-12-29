@@ -19,7 +19,7 @@ class Servers(unittest.TestCase):
         local = SplashProvider('http://127.0.0.1:8000')
         other = SplashProvider('http://127.0.0.1:8001')
         self.assertEqual(OllamaProvider().capabilities(), ['inventory'])
-        self.assertIn('controls', local.capabilities())
+        self.assertNotIn('controls', local.capabilities())
         self.assertNotIn('controls', other.capabilities())
         self.assertIn('benchmark', other.capabilities())
         self.assertEqual(local.capabilities(read_only=True), ['inventory', 'telemetry'])

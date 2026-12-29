@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Discover local profiles and logs, adopt existing state without copying, support portable directories and gate launchd controls on explicit settings and verified service identity.
+
 ## 0.9.2
 
 - Close idle connections during request headers and uploads after 15 seconds without progress. Partial uploads are discarded. Event streams retain their own write timeout.

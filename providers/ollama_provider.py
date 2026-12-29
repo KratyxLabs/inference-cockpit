@@ -12,7 +12,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class OllamaProvider(InferenceServerProvider):
     name = 'ollama'
     supported = frozenset({'inventory'})
-    upstream = 'http://127.0.0.1:11434'
+    def __init__(self):
+        import os
+        if __package__ == 'providers':
+            from settings import normalize_upstream
+        else:
+            from ..settings import normalize_upstream
+        self.upstream = normalize_upstream(os.getenv('COCKPIT_OLLAMA_URL', 'http://127.0.0.1:11434'))
 
     def _get(self, path):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())

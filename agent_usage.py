@@ -1,6 +1,29 @@
-"""Aggregate only usage counters for a fixed set of local Hermes profiles."""
+"""Aggregate only usage counters for discovered local Hermes profiles."""
 from contextlib import closing
+import os
 import sqlite3
+
+
+def profiles(root):
+    selection = os.getenv('COCKPIT_PROFILES')
+    allowed = None if selection is None else {n.strip() for n in selection.split(',')}
+    def valid(path):
+        return not path.is_symlink() and path.is_file()
+    if (allowed is None or 'default' in allowed) and valid(root / 'state.db'):
+        yield 'Hermes', root / 'state.db'
+    directory = root / 'profiles'
+    if directory.is_symlink():
+        return
+    try:
+        entries = sorted(directory.iterdir(), key=lambda p: p.name.casefold())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name.startswith('.') or entry.is_symlink() or (allowed is not None and entry.name not in allowed):
+            continue
+        if valid(entry / 'state.db'):
+            yield ('profile: ' + entry.name if entry.name == 'Hermes' else entry.name), entry / 'state.db'
+
 from urllib.parse import urlsplit
 
 
@@ -19,11 +42,7 @@ def summarize(root, upstream, since):
     result = []
     unavailable = 0
     target = endpoint(upstream)
-    for label in ('Hermes', 'Bolt', 'Glyph', 'Scout'):
-        directory = root if label == 'Hermes' else root / 'profiles' / label.lower()
-        path = directory / 'state.db'
-        if not path.is_file():
-            continue
+    for label, path in profiles(root):
         counters = dict.fromkeys(('calls', 'input', 'cached', 'output', 'reasoning'), 0)
         try:
             with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=.25)) as db:
@@ -77,9 +96,11 @@ class AgentMeter:
                 self.previous.clear()
             self.last = now
             self.unavailable = 0
-            for label in ('Hermes', 'Bolt', 'Glyph', 'Scout'):
-                base = self.root if label == 'Hermes' else self.root / 'profiles' / label.lower()
-                path = base / 'state.db'
+            current = dict(profiles(self.root))
+            for gone in self.previous.keys() - current.keys():
+                self.previous.pop(gone, None)
+                self.history.pop(gone, None)
+            for label, path in current.items():
                 old = self.previous.pop(label, None)
                 try:
                     if not path.is_file():

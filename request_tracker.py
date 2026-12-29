@@ -127,6 +127,13 @@ def get_tracker():
     global _tracker
     with _guard:
         if _tracker is None:
-            _tracker = RequestTracker(os.path.expanduser('~/.omlx/staging/splash-prod-serve.log'))
+            if __package__:
+                from . import settings
+            else:
+                import settings
+            filename = settings.serve_log()
+            if not filename:
+                return None
+            _tracker = RequestTracker(str(settings.LOG_DIR / filename))
             threading.Thread(target=_tracker.tail_log, daemon=True, name='serve-log').start()
         return _tracker

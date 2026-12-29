@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.9.2
+# Inference Cockpit · v0.10.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -75,7 +75,7 @@ From the directory containing the wheel, use a dedicated virtual environment:
 
 ```bash
 python3 -m venv ~/.venvs/inference-cockpit
-~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.9.2-py3-none-any.whl
+~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.10.0-py3-none-any.whl
 ~/.venvs/inference-cockpit/bin/inference-cockpit
 ```
 
@@ -93,7 +93,7 @@ samples; event stream writes retain their separate 10-second timeout.
 
 The Splash server URL can be changed in the dashboard under **Settings →
 Splash Server URL** (a full URL like `http://127.0.0.1:8001`, or just a port
-like `8001`). It is saved to `~/.omlx/staging/cockpit-settings.json` and used
+like `8001`). It is saved to `cockpit-settings.json` in the state directory and used
 by every panel, the benchmarks and the Chat view.
 
 | Env var | Default | Meaning |
@@ -102,6 +102,14 @@ by every panel, the benchmarks and the Chat view.
 | `DASHBOARD_PORT` | `8590` | Port the dashboard listens on |
 | `COCKPIT_READ_ONLY` | `0` | Set to `1` to deny dashboard POSTs and disable embedded Chat. Collection continues. This is not authentication. |
 | `COCKPIT_DATA_DIR` | `~/.inference-cockpit` | SQLite telemetry and benchmark archives only. Does not relocate settings, JSON history or logs. |
+| `COCKPIT_STATE_DIR` | automatic | Settings and usage JSON. Existing `~/.omlx/staging` Cockpit state is adopted in place; an explicit override takes precedence. |
+| `COCKPIT_LOG_DIR` | state directory | Dedicated directory for local `.log` files; avoid unrelated logs. |
+| `COCKPIT_LOG_FILE` | newest Splash serve log | Bare filename for request tracking. |
+| `COCKPIT_LOG_URL` | default Splash URL | Exact local upstream owning that log. |
+| `COCKPIT_OLLAMA_URL` | `http://127.0.0.1:11434` | Inventory endpoint. |
+| `COCKPIT_HERMES_DIR` | `~/.hermes` | Optional local usage source. |
+| `COCKPIT_PROFILES` | discover | Comma-separated profile directories including `default` for the main database; empty disables. |
+| `COCKPIT_LAUNCHD_LABEL` and `COCKPIT_SERVICE_URL` | unset | Opt in to local macOS controls with a user launch agent label and exact loopback URL. Its PID must match the server before any action. |
 
 ## Security
 
@@ -113,7 +121,7 @@ against other webpages in your browser reaching it:
 - API calls from a browser must come from the dashboard's own page; requests
   sent by other sites are refused (403). `curl` and scripts are unaffected.
 - No API response allows cross-origin reads (no wildcard CORS).
-- The Logs view serves only `*.log` files from `~/.omlx/staging/` by bare name.
+- The Logs view serves only `*.log` files from the configured log directory by bare name.
 - Server actions (restart, unload) require `POST`.
 
 ## Usage history & persistence
@@ -122,7 +130,7 @@ Usage is tracked as **per-poll deltas** rather than raw cumulative counters, so
 the numbers never go negative even when the server restarts and its counters
 reset to zero.
 
-State is stored as JSON under `~/.omlx/staging/` and survives dashboard
+State is stored as JSON under `~/.inference-cockpit/` on new installations and survives dashboard
 restarts. The directory is created automatically on first run. If it can't be
 written, the dashboard keeps running but usage history won't persist (it logs a
 warning and continues).
@@ -163,7 +171,7 @@ already installed. Build in a clean checkout, not a directory with extra Python 
 
 ```bash
 python3 -m pip wheel --no-index --no-deps --no-build-isolation -w dist .
-python3 tests/wheel_smoke.py dist/inference_cockpit-0.9.2-py3-none-any.whl
+python3 tests/wheel_smoke.py dist/inference_cockpit-0.10.0-py3-none-any.whl
 ```
 
 The smoke test installs into a temporary venv with its own home, state and

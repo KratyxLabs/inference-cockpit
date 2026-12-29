@@ -28,9 +28,19 @@ class SplashProvider(InferenceServerProvider):
     name = "splash"
     supported = frozenset({'inventory', 'telemetry', 'benchmark', 'chat'})
 
+    def service_target(self):
+        from urllib.parse import urlsplit
+        import sys
+        label = os.getenv('COCKPIT_LAUNCHD_LABEL', '')
+        if (sys.platform == 'darwin' and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', label)
+                and self.upstream == os.getenv('COCKPIT_SERVICE_URL')
+                and urlsplit(self.upstream).hostname in ('localhost', '127.0.0.1', '::1')):
+            return f'gui/{os.getuid()}/{label}'
+        return None
+
     def capabilities(self, read_only=False):
         allowed = super().capabilities(read_only)
-        if not read_only and self.upstream in ('http://127.0.0.1:8000', 'http://localhost:8000'):
+        if not read_only and self.service_target():
             allowed.append('controls')
         return allowed
 

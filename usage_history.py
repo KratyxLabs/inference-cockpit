@@ -19,10 +19,14 @@ import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-# Persistent storage location (NOT /tmp — macOS wipes that on reboot)
-USAGE_HISTORY_PATH = os.path.expanduser('~/.omlx/staging/splash-usage-history.json')
-SESSION_STATE_PATH = os.path.expanduser('~/.omlx/staging/splash-session-state.json')
-BASELINE_STATE_PATH = os.path.expanduser('~/.omlx/staging/splash-counter-baseline.json')
+if __package__:
+    from .settings import STATE
+else:
+    from settings import STATE
+
+USAGE_HISTORY_PATH = str(STATE / 'splash-usage-history.json')
+SESSION_STATE_PATH = str(STATE / 'splash-session-state.json')
+BASELINE_STATE_PATH = str(STATE / 'splash-counter-baseline.json')
 LEGACY_USAGE_HISTORY_PATH = '/tmp/splash-usage-history.json'
 
 # Counter fields tracked per poll

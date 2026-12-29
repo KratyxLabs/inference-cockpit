@@ -126,6 +126,7 @@ class HTTPTests(unittest.TestCase):
     def test_unload_rejects_invalid_process_identity(self):
         from providers.splash_provider import SplashProvider
         with patch.object(app, 'PROVIDER', SplashProvider('http://127.0.0.1:8000')), \
+                patch.object(SplashProvider, 'service_target', return_value='gui/1/example'), \
                 patch('urllib.request.urlopen') as status, patch('subprocess.run') as run:
             status.return_value.__enter__.return_value.read.return_value = b'{"instance":{"pid":-1}}'
             conn = HTTPConnection(*self.server.server_address, timeout=3)

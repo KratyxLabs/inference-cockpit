@@ -98,7 +98,7 @@ def get_dashboard_data():
 
     # Never attribute the local serve log to a different endpoint.
     local = urlsplit(PROVIDER.upstream)
-    tracker = get_tracker() if local.hostname in ('127.0.0.1','localhost','::1') and local.port == 8000 else None
+    tracker = get_tracker() if local.hostname in ('127.0.0.1','localhost','::1') and PROVIDER.upstream == os.getenv('COCKPIT_LOG_URL', cockpit_settings.DEFAULT_UPSTREAM) else None
     batch_width = data.get('_current_batch_width', 1)
     batch_tps = data.get('_current_batch_tps', 0)
     data.update(active_requests=[], recent_completed=[], active_lanes=[], recent_lane_completed=[])
@@ -123,7 +123,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.9.2'
+__version__ = '0.10.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -985,7 +985,7 @@ function switchView(view) {
               <div class="card-body">
                 <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
                   <select id="log-file-select" class="dash-select" onchange="loadLogs()" style="min-width:180px">
-                    <option value="splash-prod-serve.log">splash-prod-serve.log</option>
+                    <option value="">Choose a log</option>
                   </select>
                   <select id="log-lines-select" class="dash-select" onchange="loadLogs()">
                     <option value="50">50 lines</option>
@@ -1349,7 +1349,7 @@ async function initLogsView() {
     const select = document.getElementById('log-file-select');
     if (select && data.files) {
       select.innerHTML = data.files.map(f => 
-        `<option value="${escapeHtml(f)}" ${f === 'splash-prod-serve.log' ? 'selected' : ''}>${escapeHtml(f)}</option>`
+        `<option value="${escapeHtml(f)}" ${f === data.preferred ? 'selected' : ''}>${escapeHtml(f)}</option>`
       ).join('');
     }
   } catch (e) {
@@ -1387,7 +1387,8 @@ async function loadLogs() {
   
   if (!tbody) return;
   
-  const file = fileSelect ? fileSelect.value : 'splash-prod-serve.log';
+  const file = fileSelect?.value;
+  if (!file) { tbody.textContent = 'No logs found. Configure COCKPIT_LOG_DIR.'; return; }
   const lines = linesSelect ? linesSelect.value : '100';
   const level = levelSelect ? levelSelect.value : 'all';
   
@@ -1754,11 +1755,12 @@ async function sendChatMessage() {
   appendChatMessage('assistant', 'Thinking...', assistantMsgId);
   
   try {
-    // Call the dashboard proxy endpoint (which forwards to Splash)
+    const {model} = await (await fetch('/api/data')).json();
+    if (!model) throw new Error('No model loaded');
     const response = await cockpitPost('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'qwen4-splash',
+        model,
         messages: chatHistory,
         stream: false,
         reasoning_effort: reasoningCheckbox && reasoningCheckbox.checked ? 'medium' : 'none'
@@ -2542,8 +2544,8 @@ async function tick(snapshot) {
     
     // Stat tiles - matching oMLX serving stats: Requests, Total Prefill Tokens, Cached Tokens, Cache Efficiency
     // Memory gauge: measure against full system RAM (fetched dynamically), but still show the governor limit
-    const SYSTEM_RAM_GB = window.systemRamGb || 96;  // Fallback to 96 if not yet loaded
-    const memPct = (d.mem_current_gb / SYSTEM_RAM_GB) * 100;
+    const SYSTEM_RAM_GB = window.systemRamGb || d.gov_limit_gb || null;
+    const memPct = SYSTEM_RAM_GB ? (d.mem_current_gb / SYSTEM_RAM_GB) * 100 : 0;
     const tm = d.token_metrics || {};
     
     // Get session or all-time stats based on toggle.
@@ -2637,7 +2639,7 @@ async function tick(snapshot) {
       <div style="margin-bottom:12px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <span style="font-size:13px;font-weight:600;color:rgb(var(--neutral-700))">Splash Memory</span>
-          <span style="font-size:13px;font-weight:600">${d.mem_current_gb.toFixed(2)} / ${d.gov_limit_gb.toFixed(1)} GB <span style="color:rgb(var(--neutral-500));font-weight:400">(of ${SYSTEM_RAM_GB} GB)</span></span>
+          <span style="font-size:13px;font-weight:600">${d.mem_current_gb.toFixed(2)} / ${d.gov_limit_gb.toFixed(1)} GB <span style="color:rgb(var(--neutral-500));font-weight:400">${window.systemRamGb ? `(of ${window.systemRamGb} GB)` : ''}</span></span>
         </div>
         <div class="gauge-track" style="margin-bottom:8px;position:relative">
           <div class="gauge-fill ${memCls}" style="width:${Math.min(100, memPct)}%"></div>
@@ -3186,7 +3188,7 @@ class EndpointStorage:
         # Samples flush synchronously. Never register retired instances at exit:
         # a stale callback could overwrite newer history on switching back.
         self.usage = UsageHistory(namespace=namespace, flush_at_exit=False)
-        self.agents = AgentMeter(Path.home() / '.hermes', upstream)
+        self.agents = AgentMeter(cockpit_settings.HERMES_ROOT, upstream)
         self.archive = Archive(root / 'benchmarks.sqlite3')
         self.store = Store(str(root / 'telemetry.sqlite3'))
 
@@ -3396,53 +3398,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
                 self.wfile.write(json.dumps({'error': {'message': str(e)}}).encode())
-        elif self.path == '/api/server/restart':
-            # Restart Splash via launchctl
+        elif required == 'controls':
+            import re
+            import subprocess
+            with storage_lock:
+                target = None if self._endpoint_changed() else PROVIDER.service_target()
+            if not target:
+                return self._deny(403, 'No managed service for this endpoint')
             try:
-                import subprocess
-                result = subprocess.run(
-                    ['launchctl', 'kickstart', '-k', f'gui/{os.getuid()}/com.vicstudio.splash'],
-                    capture_output=True, text=True, timeout=10
-                )
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    'success': result.returncode == 0,
-                    'message': 'Server restart initiated' if result.returncode == 0 else result.stderr
-                }).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
-        elif self.path == '/api/server/unload':
-            # Unload models by killing the Splash process (idle-release will handle it)
-            try:
-                import subprocess
-                # Get PID from status endpoint
-                import urllib.request
-                with urllib.request.urlopen(f'{upstream}/status', timeout=5) as r:
-                    status = json.loads(r.read())
-                pid = status.get('instance', {}).get('pid')
+                status = PROVIDER._fetch_json(upstream + '/status') or {}
+                pid = (status.get('instance') or {}).get('pid')
                 if type(pid) is not int or pid <= 1:
-                    raise ValueError('Could not determine server PID')
-                
-                # Kill the process gracefully
-                result = subprocess.run(['kill', str(pid)], capture_output=True, text=True, timeout=5)
-                
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    'success': result.returncode == 0,
-                    'message': 'Server process terminated' if result.returncode == 0 else result.stderr
-                }).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
+                    return self._deny(500, 'Could not determine server PID')
+                service = subprocess.run(['launchctl', 'print', target], capture_output=True, text=True, timeout=5)
+                match = re.search(r'(?m)^\s*pid = (\d+)\s*$', service.stdout)
+                if service.returncode or not match or int(match[1]) != pid:
+                    return self._deny(409, 'Service identity mismatch')
+                action = ['kickstart', '-k'] if self.path.endswith('/restart') else ['kill', 'SIGTERM']
+                result = subprocess.run(['launchctl', *action, target], capture_output=True, timeout=10)
+            except (OSError, subprocess.SubprocessError, AttributeError):
+                return self._deny(500, 'Service control unavailable')
+            return self._send_json(200, {'success': not result.returncode,
+                                         'message': 'Signal sent' if not result.returncode else 'Service action failed'})
         else:
             self.send_error(404)
     
@@ -3511,7 +3488,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 meter = storage.agents
                 meter.sample(now)
                 return self._send_json(200, meter.report(since))
-            return self._send_json(200, summarize(Path.home() / '.hermes', PROVIDER.upstream, since))
+            return self._send_json(200, summarize(cockpit_settings.HERMES_ROOT, PROVIDER.upstream, since))
         if self.path == '/api/servers':
             with storage_lock:
                 data = collector.snapshot()[1]
@@ -3619,22 +3596,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             params = parse_qs(parsed.query)
             
-            log_file = params.get('file', ['splash-prod-serve.log'])[0]
+            log_file = params.get('file', [cockpit_settings.serve_log() or ''])[0]
             lines = int(params.get('lines', ['100'])[0])
             level = params.get('level', ['all'])[0]
             
-            log_dir = os.path.expanduser('~/.omlx/staging')
+            log_dir = cockpit_settings.LOG_DIR
             log_path = os.path.join(log_dir, log_file)
             
             try:
                 # Only a bare *.log filename inside the staging dir: no paths, no traversal
                 if os.path.basename(log_file) != log_file or not log_file.endswith('.log') or log_file.startswith('.'):
                     raise FileNotFoundError(f'Log file not allowed: {log_file}')
-                if not os.path.exists(log_path):
+                if log_file not in cockpit_settings.log_files():
                     raise FileNotFoundError(f'Log file not found: {log_path}')
                 
                 # Read last N lines
-                with open(log_path, 'r', encoding='utf-8', errors='ignore') as f:
+                with open(log_path, 'r', encoding='utf-8', errors='ignore',
+                          opener=lambda path, flags: os.open(path, flags | getattr(os, 'O_NOFOLLOW', 0))) as f:
                     all_lines = f.readlines()
                 
                 # Filter by level if specified
@@ -3669,17 +3647,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif self.path == '/api/logs/list':
             # List available log files
             try:
-                log_dir = os.path.expanduser('~/.omlx/staging')
-                if os.path.exists(log_dir):
-                    log_files = [f for f in os.listdir(log_dir) if f.endswith('.log')]
-                    log_files.sort(key=lambda f: os.path.getmtime(os.path.join(log_dir, f)), reverse=True)
-                else:
-                    log_files = []
-                
+                log_files = cockpit_settings.log_files()
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(json.dumps({'files': log_files}).encode())
+                self.wfile.write(json.dumps({'files': log_files, 'preferred': cockpit_settings.serve_log()}).encode())
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json')

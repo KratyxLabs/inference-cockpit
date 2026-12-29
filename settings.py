@@ -10,7 +10,39 @@ import re
 import threading
 from urllib.parse import urlsplit
 
-SETTINGS_PATH = os.path.expanduser('~/.omlx/staging/cockpit-settings.json')
+from pathlib import Path
+
+
+def state_root(home):
+    if os.getenv('COCKPIT_STATE_DIR'):
+        return Path(os.environ['COCKPIT_STATE_DIR']).expanduser()
+    legacy = home / '.omlx/staging'
+    if any((legacy / name).is_file() for name in ('cockpit-settings.json', 'splash-usage-history.json',
+                                                  'splash-session-state.json', 'splash-counter-baseline.json')):
+        return legacy  # Adopt existing state in place, without copying a live writer.
+    return home / '.inference-cockpit'
+
+
+STATE = state_root(Path.home())
+SETTINGS_PATH = str(STATE / 'cockpit-settings.json')
+HERMES_ROOT = Path(os.environ.get('COCKPIT_HERMES_DIR', '~/.hermes')).expanduser()
+LOG_DIR = Path(os.environ.get('COCKPIT_LOG_DIR', STATE)).expanduser()
+
+
+def log_files():
+    try:
+        paths = [p for p in LOG_DIR.glob('*.log') if not p.name.startswith('.') and not p.is_symlink() and p.is_file()]
+        return [p.name for p in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)]
+    except OSError:
+        return []
+
+
+def serve_log():
+    name = os.getenv('COCKPIT_LOG_FILE')
+    if name:
+        return name if name in log_files() else None
+    return next((n for n in log_files() if 'splash' in n.lower() and 'serve' in n.lower()), None)
+
 DEFAULT_UPSTREAM = 'http://127.0.0.1:8000'
 
 _HOSTNAME_RE = re.compile(r'^[A-Za-z0-9.-]+$|^[0-9A-Fa-f:]+$')
