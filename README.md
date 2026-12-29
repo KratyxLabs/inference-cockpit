@@ -6,13 +6,13 @@ before you try a larger batch.
 
 **Python 3.9+ · Standard library only · MIT**
 
-[Quick start](#quick-start) · [Download the 24-second demo (MP4)](https://raw.githubusercontent.com/KratyxLabs/inference-cockpit/main/docs/media/tour.mp4) · [Server support](#server-support) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [Download the 26-second demo (MP4)](https://raw.githubusercontent.com/KratyxLabs/inference-cockpit/main/docs/media/tour.mp4) · [Server support](#server-support) · [Changelog](CHANGELOG.md)
 
 ![Graphite Overview with recent generation speeds, system health, separate inference and host memory gauges, and execution lanes](docs/media/overview.png)
 
 The [captioned walkthrough](docs/media/tour.mp4) uses a running Splash server.
-It covers memory (0:00), the one-hour performance view (0:06), a saved benchmark
-(0:12), and light mode (0:18). The readings are examples from one installation.
+It covers memory (0:00), the one-hour performance view (0:06), a benchmark comparison
+(0:12), and light mode (0:20). The readings are examples from one installation.
 
 ## Quick start
 
@@ -78,10 +78,12 @@ of scheduling, prefill and decoding.
 
 ### Benchmarks: is a larger batch worth it?
 
-In this single trial, four concurrent requests produced **467.1 tokens/s** in
-aggregate versus **242.5 tokens/s** for one request at the same prompt length.
-The first token also took longer: 330.0 ms versus 149.4 ms. A batch that helps
-an offline job may feel slower in chat.
+At a prompt length of 1,024 tokens, four concurrent requests produced a median
+**485.7 tokens/s** in aggregate over three trials, compared with **298.8 tokens/s**
+for a single request. Time to first token rose from 98.0 ms to 313.6 ms.
+The Change column compares each row with the same configuration in the previous
+run, not with the single-request row. For example, the four-request batch was
+2.4% faster than its 474.5 tokens/s baseline.
 
 ![Saved benchmark showing wall-clock throughput, first-token latency and elapsed time across prompt lengths and batch sizes](docs/media/benchmarks.png)
 
