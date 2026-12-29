@@ -17,6 +17,7 @@ import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if __package__:
+    from . import host_memory
     from .collector import Collector
     from .archive import Archive, validate
     from .agent_usage import AgentMeter, summarize
@@ -31,6 +32,7 @@ if __package__:
         VALID_BATCH_SIZES, BENCHMARK_CONTEXT_PROFILES
     )
 else:  # Direct checkout: python3 dashboard.py
+    import host_memory
     from collector import Collector
     from archive import Archive, validate
     from agent_usage import AgentMeter, summarize
@@ -123,7 +125,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.10.0'
+__version__ = '0.11.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -779,7 +781,7 @@ __GRAPHITE_HTML__
   <!-- System Memory section: a STABLE node outside the gauge, so it isn't blown
        away (and re-jittered) every tick when the gauge innerHTML is replaced. -->
   <div id="system-memory-section" style="margin-bottom:16px">
-    <div id="system-memory-header" style="font-size:11px;font-weight:600;color:rgb(var(--neutral-600));margin-bottom:8px">System Memory</div>
+    <div hidden id="system-memory-header" style="font-size:11px;font-weight:600;color:rgb(var(--neutral-600));margin-bottom:8px">System Memory</div>
     <div id="system-memory-info" style="font-size:12px;color:rgb(var(--neutral-500))">
       Loading system memory info...
     </div>
@@ -2223,10 +2225,12 @@ async function loadSystemInfo() {
     // Left column — system
     html += '<div>';
     html += '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:8px">System</div>';
-    html += statRow('Platform', escapeHtml(mem.platform || '—'));
-    html += statRow('Total Memory', (mem.total_gb || 0).toFixed(1) + ' GB');
-    html += statRow('Used Memory', (mem.used_gb || 0).toFixed(1) + ' GB');
-    html += statRow('Free Memory', (mem.free_gb || 0).toFixed(1) + ' GB');
+    html += statRow('Dashboard host', escapeHtml(mem.platform || '—'));
+    html += statRow('CPU', escapeHtml(mem.cpu || '—'));
+    html += statRow('GPU', escapeHtml(mem.gpu || '—'));
+    html += statRow('Total Memory', memoryPanel.size(mem.total_gb));
+    html += statRow('Used Memory', memoryPanel.size(mem.used_gb));
+    html += statRow('Free Memory', memoryPanel.size(mem.free_gb));
     html += '</div>';
     
     // Right column — inference server
@@ -2516,6 +2520,7 @@ async function tick(snapshot) {
     updateScopeButtons();
     const d = snapshot || await (await fetch('/api/data')).json();
     if (d.upstream && d.upstream !== UPSTREAM_URL) return location.reload();
+    memoryPanel.update(d.error ? null : d);
     graphite.render(d.error ? null : d);
     respReceived = true;
     if (d.error) {
@@ -2543,9 +2548,6 @@ async function tick(snapshot) {
     populateModelSelector(d.usage_models || []);
     
     // Stat tiles - matching oMLX serving stats: Requests, Total Prefill Tokens, Cached Tokens, Cache Efficiency
-    // Memory gauge: measure against full system RAM (fetched dynamically), but still show the governor limit
-    const SYSTEM_RAM_GB = window.systemRamGb || d.gov_limit_gb || null;
-    const memPct = SYSTEM_RAM_GB ? (d.mem_current_gb / SYSTEM_RAM_GB) * 100 : 0;
     const tm = d.token_metrics || {};
     
     // Get session or all-time stats based on toggle.
@@ -2583,9 +2585,6 @@ async function tick(snapshot) {
     const avgGenTps = d.avg_gen_tps || 0;
     document.getElementById('prefill-tps').textContent = avgPrefillTps > 0 ? avgPrefillTps.toFixed(1) + ' tok/s' : '—';
     document.getElementById('gen-tps').textContent = avgGenTps > 0 ? avgGenTps.toFixed(1) + ' tok/s' : '—';
-    
-    // Memory Pressure Gauge (integrated into Active Models section)
-    const memCls = memPct < 60 ? 'ok' : memPct < 80 ? 'warn' : 'bad';
     
     // Populate memory breakdown sidebar (always visible, no toggle needed)
     const accounts = d.memory_accounts || [];
@@ -2634,77 +2633,6 @@ async function tick(snapshot) {
     }
     
     document.getElementById('memory-breakdown-content').innerHTML = sidebarHtml;
-    
-    document.getElementById('memory-pressure-gauge').innerHTML = `
-      <div style="margin-bottom:12px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <span style="font-size:13px;font-weight:600;color:rgb(var(--neutral-700))">Splash Memory</span>
-          <span style="font-size:13px;font-weight:600">${d.mem_current_gb.toFixed(2)} / ${d.gov_limit_gb.toFixed(1)} GB <span style="color:rgb(var(--neutral-500));font-weight:400">${window.systemRamGb ? `(of ${window.systemRamGb} GB)` : ''}</span></span>
-        </div>
-        <div class="gauge-track" style="margin-bottom:8px;position:relative">
-          <div class="gauge-fill ${memCls}" style="width:${Math.min(100, memPct)}%"></div>
-          <div class="gauge-fill-right" style="width:${window.systemNonSplashPct ? Math.min(100, window.systemNonSplashPct) : 0}%"></div>
-          <div class="gauge-limit-marker" style="left:${(d.gov_limit_gb / SYSTEM_RAM_GB * 100)}%"></div>
-          <div class="gauge-limit-label" style="left:${(d.gov_limit_gb / SYSTEM_RAM_GB * 100)}%">${d.gov_limit_gb.toFixed(0)}G limit</div>
-        </div>
-        <div style="display:flex;justify-content:space-between;font-size:11px;color:rgb(var(--neutral-500));margin-bottom:12px">
-          <span>Splash: ${d.mem_current_gb.toFixed(1)} GB</span>
-          <span>System (non-Splash): ${window.systemNonSplashGb ? window.systemNonSplashGb.toFixed(1) + ' GB' : '—'}</span>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-          <div><span style="color:rgb(var(--neutral-500))">Peak:</span> <span style="font-weight:600">${gb(d.mem_peak_gb)}</span></div>
-          <div><span style="color:rgb(var(--neutral-500))">Charged:</span> <span style="font-weight:600">${gb(d.gov_charged_gb)}</span></div>
-          <div><span style="color:rgb(var(--neutral-500))">Headroom:</span> <span class="${d.gov_headroom_gb > 10 ? 'ok' : 'warn'}" style="font-weight:600">${gb(d.gov_headroom_gb)}</span></div>
-          <div><span style="color:rgb(var(--neutral-500))">KV Capacity:</span> <span style="font-weight:600">${gb(d.kv_capacity_gb)}</span></div>
-        </div>
-      </div>
-    `;
-    
-    // Fetch system memory info asynchronously
-    fetch('/api/system-memory')
-      .then(r => r.json())
-      .then(sysMem => {
-        // Store total RAM for gauge calculations
-        if (sysMem.total_gb) {
-          window.systemRamGb = sysMem.total_gb;
-          // Calculate non-Splash system memory (total used - Splash memory)
-          window.systemNonSplashGb = Math.max(0, sysMem.used_gb - d.mem_current_gb);
-          // Calculate percentage for the right-side fill
-          window.systemNonSplashPct = (window.systemNonSplashGb / sysMem.total_gb) * 100;
-        }
-        const el = document.getElementById('system-memory-info');
-        const headerEl = document.getElementById('system-memory-header');
-        if (el && sysMem.total_gb) {
-          // Update header with actual total
-          if (headerEl) {
-            headerEl.textContent = `System Memory (${sysMem.total_gb.toFixed(0)} GB total)`;
-          }
-          const usedPct = (sysMem.used_gb / sysMem.total_gb * 100);
-          const usedCls = usedPct < 70 ? 'ok' : usedPct < 85 ? 'warn' : 'bad';
-          const sysMemHtml = `
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-              <div>Used: <span class="${usedCls}" style="font-weight:600">${sysMem.used_gb.toFixed(1)} GB (${usedPct.toFixed(0)}%)</span></div>
-              <div>Free: <span style="font-weight:600">${sysMem.free_gb.toFixed(1)} GB</span></div>
-            </div>
-            ${sysMem.platform === 'darwin' ? `
-            <div style="margin-top:6px;font-size:11px;color:rgb(var(--neutral-400))">
-              Note: Splash uses Metal unified memory (not visible in process RSS)
-            </div>
-            ` : ''}
-          `;
-          // Cache HTML to prevent jitter
-          if (el.dataset.lastHtml !== sysMemHtml) {
-            el.innerHTML = sysMemHtml;
-            el.dataset.lastHtml = sysMemHtml;
-          }
-        } else if (el) {
-          el.textContent = 'System memory info unavailable';
-        }
-      })
-      .catch(() => {
-        const el = document.getElementById('system-memory-info');
-        if (el) el.textContent = 'System memory info unavailable';
-      });
     
     // Active Models card - matching oMLX layout with lane display
     const models = d.models || [];
@@ -3137,6 +3065,7 @@ async function tick(snapshot) {
 __TRENDS_JS__
 __MONITOR_JS__
 __SERVERS_JS__
+__MEMORY_JS__
 __GRAPHITE_JS__
 __LAB_JS__
 let refreshTimer, stream;
@@ -3163,7 +3092,7 @@ scheduleRefresh();
 </html>"""
 
 # Ship the views inline without requiring a build step or a public static route.
-for filename in ('graphite.html', 'graphite.css', 'graphite.js', 'trends.css', 'trends.js', 'lab.js', 'lab.css', 'monitor.js', 'servers.js'):
+for filename in ('graphite.html', 'graphite.css', 'graphite.js', 'memory.js', 'trends.css', 'trends.js', 'lab.js', 'lab.css', 'monitor.js', 'servers.js'):
     asset = Path(__file__).with_name('static') / filename
     tag = filename.replace('.', '_').upper()
     PAGE = PAGE.replace(f'__{tag}__', asset.read_text(encoding='utf-8'))
@@ -3505,91 +3434,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == '/api/data':
             return self._send_json(200, collector.snapshot(0, 5)[1])
         elif self.path == '/api/system-memory':
-            # Get system memory info — cross-platform
-            import subprocess
-            import platform
-            try:
-                sys_name = platform.system().lower()
-                total_gb = 0
-                used_gb = 0
-                free_gb = 0
-                pages_free = pages_active = pages_wired = 0
-                
-                if sys_name == 'darwin':
-                    # macOS: vm_stat + sysctl hw.memsize
-                    result = subprocess.run(['vm_stat'], capture_output=True, text=True, timeout=5)
-                    lines = result.stdout.split('\n')
-                    page_size = 16384  # Default for Apple Silicon
-                    for line in lines:
-                        if 'page size of' in line:
-                            import re
-                            m = re.search(r'page size of (\d+)', line)
-                            if m:
-                                page_size = int(m.group(1))
-                        elif 'Pages free:' in line:
-                            pages_free = int(line.split(':')[1].strip().replace('.', ''))
-                        elif 'Pages active:' in line:
-                            pages_active = int(line.split(':')[1].strip().replace('.', ''))
-                        elif 'Pages wired down:' in line:
-                            pages_wired = int(line.split(':')[1].strip().replace('.', ''))
-                    try:
-                        mem_result = subprocess.run(['sysctl', '-n', 'hw.memsize'], 
-                                                   capture_output=True, text=True, timeout=5)
-                        total_gb = int(mem_result.stdout.strip()) / (1024**3)
-                    except:
-                        total_gb = 0
-                    used_gb = (pages_active + pages_wired) * page_size / (1024**3)
-                    free_gb = pages_free * page_size / (1024**3)
-                    
-                elif sys_name == 'linux':
-                    # Linux: /proc/meminfo
-                    try:
-                        with open('/proc/meminfo', 'r') as f:
-                            meminfo = {}
-                            for line in f:
-                                parts = line.split(':')
-                                if len(parts) == 2:
-                                    key = parts[0].strip()
-                                    val = parts[1].strip().split()[0]  # value in kB
-                                    meminfo[key] = int(val)
-                        total_gb = meminfo.get('MemTotal', 0) / (1024**2)  # kB -> GB
-                        available_kb = meminfo.get('MemAvailable', 0)
-                        free_gb = available_kb / (1024**2)
-                        used_gb = total_gb - free_gb
-                        pages_free = available_kb // 4  # approximate
-                        pages_active = meminfo.get('Active', 0) // 4
-                        pages_wired = meminfo.get('Unevictable', 0) // 4
-                    except:
-                        total_gb = 0
-                        
-                else:
-                    # Windows/other: try psutil if available, else 0
-                    try:
-                        import psutil
-                        mem = psutil.virtual_memory()
-                        total_gb = mem.total / (1024**3)
-                        used_gb = mem.used / (1024**3)
-                        free_gb = mem.available / (1024**3)
-                    except:
-                        total_gb = 0
-                
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    'total_gb': total_gb,
-                    'used_gb': used_gb,
-                    'free_gb': free_gb,
-                    'pages_free': pages_free,
-                    'pages_active': pages_active,
-                    'pages_wired': pages_wired,
-                    'platform': sys_name
-                }).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
+            return self._send_json(200, host_memory.snapshot())
         elif self.path.startswith('/api/logs?') or self.path == '/api/logs':
             # Parse query parameters
             from urllib.parse import urlparse, parse_qs

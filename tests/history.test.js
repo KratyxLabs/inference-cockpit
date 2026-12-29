@@ -7,7 +7,7 @@ test('history options follow usage even with no loaded models', async () => {
   const selector = {value:'old', options:[], set innerHTML(_) {this.options=[]; this.value='';},
     appendChild(o) {this.options.push(o.value);}};
   const noop = () => {};
-  const context = {window:{selectedModel:'old'}, graphite:{render:noop}, updateScopeButtons:noop,
+  const context = {window:{selectedModel:'old'}, graphite:{render:noop}, memoryPanel:{update:noop}, updateScopeButtons:noop,
     updateNavStatus:noop, updateServerStatus:noop,
     document:{getElementById:id=>id==='model-selector'?selector:{}, createElement:()=>({})}};
   const populate = source.slice(source.indexOf('function populateModelSelector'), source.indexOf('async function clearStats'));

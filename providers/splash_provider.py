@@ -161,6 +161,10 @@ class SplashProvider(InferenceServerProvider):
 
     # ---- main collection ----------------------------------------------------
 
+    @staticmethod
+    def gib(value):
+        return value / (1024**3) if type(value) in (int, float) and value >= 0 else None
+
     def collect(self):
         """Fetch and normalize Splash state into the dashboard data dict."""
         status = self._fetch_json(f'{self.upstream}/status')
@@ -202,15 +206,15 @@ class SplashProvider(InferenceServerProvider):
 
         # Memory (actual usage)
         mem_actual = status.get('memory_actual', {})
-        data['mem_current_gb'] = mem_actual.get('current_bytes', 0) / (1024**3)
-        data['mem_peak_gb'] = mem_actual.get('peak_bytes', 0) / (1024**3)
-        data['mem_allocated_gb'] = mem_actual.get('allocated_bytes', 0) / (1024**3)
+        data['mem_current_gb'] = self.gib(mem_actual.get('current_bytes'))
+        data['mem_peak_gb'] = self.gib(mem_actual.get('peak_bytes'))
+        data['mem_allocated_gb'] = self.gib(mem_actual.get('allocated_bytes'))
 
         # Memory governor
         governor = status.get('memory_governor', {})
-        data['gov_limit_gb'] = governor.get('limit_bytes', 0) / (1024**3)
-        data['gov_charged_gb'] = governor.get('charged_bytes', 0) / (1024**3)
-        data['gov_headroom_gb'] = governor.get('headroom_bytes', 0) / (1024**3)
+        data['gov_limit_gb'] = self.gib(governor.get('limit_bytes'))
+        data['gov_charged_gb'] = self.gib(governor.get('charged_bytes'))
+        data['gov_headroom_gb'] = self.gib(governor.get('headroom_bytes'))
         data['gov_denied'] = governor.get('denied_reservations', 0)
         data['gov_growth_allowed'] = governor.get('growth_allowed', True)
         data['memory_accounts'] = governor.get('accounts', [])

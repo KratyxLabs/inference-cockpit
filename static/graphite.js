@@ -174,9 +174,7 @@ const graphite = (() => {
     put('speed',number(d?.batch_total_tps));
     put('ttft',number(rows.filter(r=>r.status==='completed').at(-1)?.ttft_ms));
     put('free',number(d?.gov_headroom_gb,2));
-    put('budget',d?`${number(d.gov_charged_gb,2)} / ${number(d.gov_limit_gb,2)} GB`:'—');
-    const fill=d?.gov_limit_gb?Math.min(100,100*d.gov_charged_gb/d.gov_limit_gb):0;
-    el('meter').style.setProperty('--level',fill+'%');
+    put('pressure',d?.memory_pressure || '—');
     put('cache',Number.isFinite(d?.cache_hit_rate)?d.cache_hit_rate.toFixed(1)+'%':'—');
     const thermal=d?.thermal_state||'—';
     put('thermal',thermal[0].toUpperCase()+thermal.slice(1));

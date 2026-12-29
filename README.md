@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.10.0
+# Inference Cockpit · v0.11.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -28,6 +28,16 @@ Graphite is the default for new browsers. Existing layout preferences are preser
   Observations are in memory and reset on endpoint change or dashboard restart.
   **Active record totals** retains the older last-seen filter, which can include
   earlier usage. Neither mode identifies individual request owners.
+
+## Reading memory
+
+The engine budget is a ceiling, not necessarily reserved physical memory.
+Charged bytes differ from the engine's actual allocation. The adjacent RAM bar
+always describes the dashboard host, not a remote inference server. On a local
+Apple M-series host, estimated other use subtracts reported current engine use
+from host use when consistent. Do not use this breakdown across port forwards.
+Linux uses MemAvailable; macOS estimates available RAM from free plus inactive
+pages. Free is a subset, not extra capacity. Missing counters display a dash.
 
 ## What it shows
 
@@ -75,7 +85,7 @@ From the directory containing the wheel, use a dedicated virtual environment:
 
 ```bash
 python3 -m venv ~/.venvs/inference-cockpit
-~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.10.0-py3-none-any.whl
+~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.11.0-py3-none-any.whl
 ~/.venvs/inference-cockpit/bin/inference-cockpit
 ```
 
@@ -171,7 +181,7 @@ already installed. Build in a clean checkout, not a directory with extra Python 
 
 ```bash
 python3 -m pip wheel --no-index --no-deps --no-build-isolation -w dist .
-python3 tests/wheel_smoke.py dist/inference_cockpit-0.10.0-py3-none-any.whl
+python3 tests/wheel_smoke.py dist/inference_cockpit-0.11.0-py3-none-any.whl
 ```
 
 The smoke test installs into a temporary venv with its own home, state and

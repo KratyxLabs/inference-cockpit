@@ -18,7 +18,7 @@
       <div title="Current batch decode speed"><span>Generation</span><b id="g-speed">—</b> tok/s</div>
       <div title="Last completed request"><span>First token</span><b id="g-ttft">—</b> ms</div>
       <div><span>Active lanes</span><b id="g-count">—</b> / <span id="g-max">—</span></div>
-      <div><span>Memory headroom</span><b id="g-free">—</b> GB</div>
+      <div><span>Memory headroom</span><b id="g-free">—</b> GiB</div>
     </div>
     <div id="g-grid">
       <section class="g-panel"><div class="g-flex"><h2>Generation speed</h2>
@@ -26,12 +26,13 @@
         <p>Output tok/s per completed request</p><div id="g-plot"></div>
       </section>
       <section class="g-panel" id="g-health"><h2>System health</h2>
-        <div class="g-flex">Memory budget<b id="g-budget">—</b></div><div id="g-meter"></div>
+        <div class="g-flex">Memory pressure<b id="g-pressure">—</b></div>
         <div class="g-flex">Cache hit rate<b id="g-cache">—</b></div>
         <div class="g-flex">Thermal state<b id="g-thermal">—</b></div>
         <div class="g-flex">Queued requests<b id="g-queue">—</b></div>
       </section>
     </div>
+    <section class="g-panel" id="g-memory" aria-label="Memory usage"></section>
     <section class="g-panel" id="g-run"><div><h2>Execution lanes</h2><p id="g-summary">Waiting for data</p></div><div id="g-lanes"></div></section>
   </section>
   <section id="g-list"><div class="g-flex"><h2 id="g-list-title">Recent requests</h2><button data-page="requests" id="g-all">View all ›</button>

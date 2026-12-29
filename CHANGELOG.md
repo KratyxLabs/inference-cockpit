@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- Show the inference budget separately from dashboard host RAM. Distinguish free and available memory and avoid subtracting remote or discrete GPU use.
+
 ## 0.10.0
 
 - Discover local profiles and logs, adopt existing state without copying, support portable directories and gate launchd controls on explicit settings and verified service identity.

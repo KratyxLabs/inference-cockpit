@@ -89,6 +89,17 @@
 #g-plot .left:after{left:0}#g-plot .right:after{right:0}
 #g-health{color:var(--dim);font-size:15px}
 #g-health h2{margin-bottom:13px}
+#g-memory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:20px 36px;margin:0 0 18px}
+.mem-title,.mem-key{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--ink,rgb(var(--neutral-800)));font-variant-numeric:tabular-nums}
+.mem-title{justify-content:space-between;font-size:15px}
+.mem-bar{display:flex;height:10px;border-radius:4px;background:var(--edge,rgb(var(--neutral-200)));margin:14px 0 10px;overflow:hidden;gap:2px}
+.mem-key span{display:inline-flex;align-items:center;gap:5px}
+.mem-key i{width:8px;height:8px;border-radius:2px}
+.mem-0{background:var(--lav,#8062d5)}.mem-1{background:var(--mint,#078369)}
+.mem-bar:has(.mem-2) .mem-1,.mem-key:has(.mem-2) .mem-1{background:#8492a8}
+.mem-2{background:var(--mint,#078369)}
+.mem-key+small{display:block;color:var(--dim,rgb(var(--neutral-600)));font-size:12px;margin-top:9px;line-height:1.45}
+@media(max-width:800px){#g-memory{margin-bottom:12px;grid-template-columns:1fr}}
 #g-health .g-flex{height:51px}
 #g-health .g-flex+.g-flex{border-top:1px solid var(--edge)}
 #g-health b{color:var(--ink);font-size:14px}
