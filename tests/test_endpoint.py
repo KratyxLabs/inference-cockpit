@@ -44,6 +44,82 @@ class EndpointTests(unittest.TestCase):
             self.assertIn('error', app.collector.snapshot()[1])
             self.assertEqual(app.cockpit_settings.initial_upstream(), b)
 
+    def test_switch_during_upload_rejects_inflight_request(self):
+        from io import BytesIO
+        from providers.splash_provider import SplashProvider
+        provider = SplashProvider(app.cockpit_settings.DEFAULT_UPSTREAM)
+        c = app.Collector(lambda: {'ready': True, 'model': 'fixture'}, lambda d, t: None)
+        with patch.object(app, 'PROVIDER', provider), patch.object(app, 'collector', c), \
+                patch.object(app, 'storage'), patch.object(app, 'get_active_run', return_value=None), \
+                patch('urllib.request.urlopen') as send, patch.object(app, 'start_benchmark', return_value='fixture') as start, \
+                patch.object(app.cockpit_settings, 'save_upstream') as save:
+            send.return_value.__enter__.return_value.read.return_value = b'{}'
+            for path, body in [('/api/chat', b'{}'), ('/api/bench/run', b'{"prompt_lengths":[1024]}'),
+                               ('/api/settings', b'{"upstream":"8001"}')]:
+                with self.subTest(path=path):
+                    provider.upstream = app.cockpit_settings.DEFAULT_UPSTREAM
+                    class Upload(BytesIO):
+                        def read(self, n):
+                            provider.upstream = 'http://127.0.0.1:8001'
+                            c.collect_once()
+                            return super().read(n)
+                    h = app.DashboardHandler.__new__(app.DashboardHandler)
+                    h.path, h.rfile, h.wfile = path, Upload(body), BytesIO()
+                    h.headers = {'Host': '127.0.0.1:%d' % app.PORT, 'Content-Length': str(len(body))}
+                    h.request_version, h.requestline, h.command = 'HTTP/1.1', 'POST ' + path, 'POST'
+                    with patch.object(provider, '_fetch_json', return_value={}):
+                        h.do_POST()
+                    self.assertIn(b' 409 ', h.wfile.getvalue().splitlines()[0])
+            send.assert_not_called()
+            start.assert_not_called()
+            save.assert_not_called()
+
+    def test_two_tabs_reject_stale_save_even_after_round_trip(self):
+        import json
+        import re
+        import threading
+        from http.client import HTTPConnection
+        from providers.splash_provider import SplashProvider
+
+        server = app.ThreadingHTTPServer(('127.0.0.1', 0), app.DashboardHandler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def request(epoch=None, port=None):
+            conn = HTTPConnection(*server.server_address, timeout=3)
+            headers = {'Host': '127.0.0.1:%d' % app.PORT}
+            try:
+                if port is None:
+                    conn.request('GET', '/', headers=headers)
+                    html = conn.getresponse().read().decode()
+                    return re.search(r'const ENDPOINT_EPOCH = "(\w+)";', html)[1]
+                headers['Sec-Fetch-Site'] = 'same-origin'
+                if epoch is not None:
+                    headers['X-Cockpit-Epoch'] = epoch
+                conn.request('POST', '/api/settings', json.dumps({'upstream': port}), headers)
+                return conn.getresponse().status
+            finally:
+                conn.close()
+
+        a = app.cockpit_settings.DEFAULT_UPSTREAM
+        provider = SplashProvider(a)
+        with patch.object(app, 'PROVIDER', provider), patch.object(provider, '_fetch_json', return_value={}), \
+                patch.object(app, 'collector', app.Collector(lambda: {}, lambda d, t: None)), \
+                patch.object(app, 'storage', app.EndpointStorage(self.root, a)), \
+                patch.object(app, 'endpoint_epoch', 'original'), patch.object(app, 'get_active_run', return_value=None), \
+                patch.object(app.cockpit_settings, 'SETTINGS_PATH', str(self.root / 'settings.json')):
+            try:
+                first, second = request(), request()
+                self.assertEqual(request(None, '8000'), 409)
+                self.assertEqual(request(first, '8001'), 200)
+                self.assertEqual(request(second, '8002'), 409)
+                self.assertEqual(request(request(), '8000'), 200)
+                self.assertEqual(request(second, '8002'), 409)
+                self.assertEqual(app.cockpit_settings.initial_upstream(), a)
+            finally:
+                app.storage.store.close()
+
     def test_independent_histories_and_baselines(self):
         a = app.cockpit_settings.DEFAULT_UPSTREAM
         b = 'http://127.0.0.1:8001'

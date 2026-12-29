@@ -107,7 +107,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.8.0'
+__version__ = '0.8.1'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -863,6 +863,11 @@ __GRAPHITE_HTML__
 // Inject provider info from Python
 const PROVIDER_NAME = "__PROVIDER_NAME__";
 const UPSTREAM_URL = __UPSTREAM_URL_JSON__;
+const ENDPOINT_EPOCH = __ENDPOINT_EPOCH_JSON__;
+function cockpitPost(path, options = {}) {
+  return fetch(path, {...options, method: 'POST',
+    headers: {...options.headers, 'X-Cockpit-Epoch': ENDPOINT_EPOCH}});
+}
 const readOnly = __READ_ONLY__;
 const capabilities = new Set(__CAPABILITIES__);
 
@@ -1734,8 +1739,7 @@ async function sendChatMessage() {
   
   try {
     // Call the dashboard proxy endpoint (which forwards to Splash)
-    const response = await fetch('/api/chat', {
-      method: 'POST',
+    const response = await cockpitPost('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: 'qwen4-splash',
@@ -1911,8 +1915,7 @@ async function startBench() {
   runBtn.textContent = 'Running…';
   
   try {
-    const resp = await fetch('/api/bench/run', {
-      method: 'POST',
+    const resp = await cockpitPost('/api/bench/run', {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(config)
     });
@@ -2118,8 +2121,7 @@ async function saveUpstream() {
   status.style.color = 'rgb(var(--neutral-500))';
   status.textContent = 'Saving…';
   try {
-    const resp = await fetch('/api/settings', {
-      method: 'POST',
+    const resp = await cockpitPost('/api/settings', {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({upstream: input.value}),
     });
@@ -2267,7 +2269,7 @@ async function restartServer() {
   btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Restarting…';
   
   try {
-    const resp = await fetch('/api/server/restart', {method: 'POST'});
+    const resp = await cockpitPost('/api/server/restart');
     const data = await resp.json();
     
     if (data.success) {
@@ -2299,7 +2301,7 @@ async function unloadModels() {
   btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> Unloading…';
   
   try {
-    const resp = await fetch('/api/server/unload', {method: 'POST'});
+    const resp = await cockpitPost('/api/server/unload');
     const data = await resp.json();
     
     if (data.success) {
@@ -2448,7 +2450,7 @@ function populateModelSelector(models) {
 
 async function clearStats() {
   try {
-    await fetch('/api/clear-stats', { method: 'POST' });
+    await cockpitPost('/api/clear-stats');
     tick(); // Refresh after clearing
   } catch(e) {
     console.error('Failed to clear stats:', e);
@@ -3176,6 +3178,7 @@ class EndpointStorage:
 collector = storage = None
 storage_lock = threading.RLock()
 bench_lock = threading.Lock()
+endpoint_epoch = os.urandom(16).hex()
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -3255,6 +3258,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._deny(403, 'Cross-site request refused')
         return True
 
+    def _endpoint_changed(self):
+        # Caller holds storage_lock or collector.lock, both required for a switch.
+        if getattr(self, '_target', None) not in (None, (PROVIDER.upstream, endpoint_epoch)):
+            self._deny(409, 'Server changed. Reload before retrying.')
+            return True
+        return False
+
     def do_POST(self):
         if not self._request_allowed():
             return
@@ -3264,6 +3274,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     '/api/bench/run': 'benchmark', '/api/chat': 'chat'}.get(self.path)
         with storage_lock:
             upstream = PROVIDER.upstream
+            browser = 'Origin' in self.headers or 'Sec-Fetch-Site' in self.headers
+            self._target = (upstream, self.headers.get('X-Cockpit-Epoch', None if browser else endpoint_epoch))
+            if self._endpoint_changed():
+                return
             if required and required not in PROVIDER.capabilities(READ_ONLY):
                 return self._deny(403, 'Action unavailable for this provider')
         try:
@@ -3276,6 +3290,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._save_settings(self.rfile.read(content_length))
         if self.path == '/api/clear-stats':
             with collector.lock:
+                if self._endpoint_changed():
+                    return
                 storage.usage.clear_session()
                 collector.refresh()
             self.send_response(200)
@@ -3292,6 +3308,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._deny(400, str(exc))
             try:
                 with bench_lock, collector.lock:
+                    if self._endpoint_changed():
+                        return
                     if get_active_run():
                         return self._deny(409, 'Another benchmark is active')
                     data = collector.snapshot()[1]
@@ -3312,13 +3330,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try:
                 content_length = int(self.headers.get('Content-Length', 0))
                 post_data = self.rfile.read(content_length)
+                with storage_lock:
+                    if self._endpoint_changed():
+                        return
                 
                 # Forward to Splash API
                 import urllib.request
                 import urllib.error
                 
                 req = urllib.request.Request(
-                    f'{PROVIDER.upstream}/v1/chat/completions',
+                    f'{upstream}/v1/chat/completions',
                     data=post_data,
                     headers={'Content-Type': 'application/json'},
                     method='POST'
@@ -3398,13 +3419,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode())
 
     def _save_settings(self, body):
-        global storage
+        global storage, endpoint_epoch
         try:
             payload = json.loads(body or b'{}')
             upstream = cockpit_settings.normalize_upstream(payload.get('upstream'))
         except (ValueError, AttributeError) as e:
             return self._send_json(400, {'error': str(e)})
         with bench_lock, collector.lock, storage_lock:
+            if self._endpoint_changed():
+                return
             changing = upstream != PROVIDER.upstream
             if changing and get_active_run():
                 return self._send_json(409, {'error': 'Wait for the active benchmark to finish'})
@@ -3420,6 +3443,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if changing:
                 previous, storage = storage, candidate
                 PROVIDER.upstream = upstream
+                endpoint_epoch = os.urandom(16).hex()
                 PROVIDER._speed_samples.clear()
                 PROVIDER._decode_rate_window.clear()
                 PROVIDER._last_decode_sample = None
@@ -3695,6 +3719,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             with storage_lock:
                 html = (PAGE.replace('__PROVIDER_NAME__', PROVIDER.name)
                         .replace('__UPSTREAM_URL_JSON__', json.dumps(PROVIDER.upstream))
+                        .replace('__ENDPOINT_EPOCH_JSON__', json.dumps(endpoint_epoch))
                         .replace('__READ_ONLY__', json.dumps(READ_ONLY))
                         .replace('__CAPABILITIES__', json.dumps(PROVIDER.capabilities(READ_ONLY))))
             self.wfile.write(html.encode())

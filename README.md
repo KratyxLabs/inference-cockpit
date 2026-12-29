@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.8.0
+# Inference Cockpit · v0.8.1
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and

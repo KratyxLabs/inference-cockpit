@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Dashboard actions carry the server selection from page load. Stale tabs receive HTTP 409 instead of overwriting Settings or acting on another server, even after switching back. Reload before retrying. In-flight chat and benchmark uploads cannot be redirected by a Settings change. Clients can omit `X-Cockpit-Epoch` only when sending neither `Origin` nor `Sec-Fetch-Site`.
+
 ## 0.8.0
 
 - Servers lists adapter capabilities separately from readiness. The dashboard hides unavailable actions and checks permissions again on POST. Ollama remains inventory-only.
