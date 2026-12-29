@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- Detect the configured engine and model inventory. Restrict execution to confirmed Splash endpoints and distinguish inventory from telemetry.
+
 ## 0.12.0
 
 - Unify inherited views with Graphite surfaces and accent colors in both themes. Preserve older layouts and make toggle selection explicit to assistive technology.

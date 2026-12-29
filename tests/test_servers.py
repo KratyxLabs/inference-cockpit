@@ -21,6 +21,8 @@ class Servers(unittest.TestCase):
         self.assertEqual(OllamaProvider().capabilities(), ['inventory'])
         self.assertNotIn('controls', local.capabilities())
         self.assertNotIn('controls', other.capabilities())
+        other.verified_url = other.upstream
+        local.verified_url = local.upstream
         self.assertIn('benchmark', other.capabilities())
         self.assertEqual(local.capabilities(read_only=True), ['inventory', 'telemetry'])
 

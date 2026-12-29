@@ -68,6 +68,7 @@ def get_dashboard_data():
     """
     data = PROVIDER.collect()
     data['upstream'] = PROVIDER.upstream
+    data['capabilities'] = PROVIDER.capabilities(READ_ONLY)
     if data.get('error'):
         return data
 
@@ -125,7 +126,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.12.0'
+__version__ = '0.13.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -1241,8 +1242,8 @@ function switchView(view) {
                 <div style="display:flex;flex-direction:column;gap:16px">
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
                     <div>
-                      <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Splash Server URL</div>
-                      <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">Where Splash is listening, e.g. http://127.0.0.1:8001 or just 8001</div>
+                      <div style="font-size:13px;font-weight:600;color:rgb(var(--neutral-900))">Inference server URL</div>
+                      <div style="font-size:12px;color:rgb(var(--neutral-500));margin-top:2px">Server base URL, e.g. http://127.0.0.1:8001 or just 8001</div>
                       <div id="settings-upstream-status" style="font-size:12px;margin-top:4px"></div>
                     </div>
                     <div style="display:flex;gap:8px;align-items:center">
@@ -1610,6 +1611,11 @@ async function loadModelsView() {
     const status = await statusResp.json();
     const data = await dataResp.json();
 
+    if (data.inventory_only) {
+      bodyEl.innerHTML = `<strong>${escapeHtml(data.provider)} · Inventory only</strong>` +
+        (data.inventory.map(id=>`<p>${escapeHtml(id)}</p>`).join('') || '<p>No models reported</p>');
+      return;
+    }
     if (status.error) {
       bodyEl.innerHTML = `<p style="color:rgb(239,68,68);text-align:center;padding:20px 0">Error: ${escapeHtml(status.error)}</p>`;
       return;
@@ -1680,7 +1686,7 @@ async function loadModelsView() {
         <span>🖥️ ${escapeHtml(device.device_name)}</span>
         <span>🎮 ${device.gpu_core_count || '?'} GPU cores</span>
         <span>💾 ${fmtBytes(device.physical_memory_bytes)} RAM</span>
-        <span>macOS ${escapeHtml(device.macos_version || '?')}</span>
+        ${device.macos_version ? `<span>macOS ${escapeHtml(device.macos_version)}</span>` : ''}
         ${device.has_unified_memory ? '<span>⚡ Unified Memory</span>' : ''}
       </div>`;
     }
@@ -2153,7 +2159,7 @@ async function saveUpstream() {
     input.value = data.upstream;
     if (data.reachable === false) {
       status.style.color = 'rgb(234, 179, 8)';
-      status.textContent = 'Saved, but Splash is not answering at ' + data.upstream + ' yet. Reloading…';
+      status.textContent = 'Saved. Checking server at ' + data.upstream + ' yet. Reloading…';
     } else {
       status.style.color = 'rgb(34, 197, 94)';
       status.textContent = 'Saved. Connected to ' + data.upstream + '. Reloading…';
@@ -2239,7 +2245,7 @@ async function loadSystemInfo() {
     // Right column — inference server
     html += '<div>';
     html += '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:rgb(var(--neutral-500));margin-bottom:8px">Inference Server</div>';
-    html += statRow('Provider', escapeHtml(PROVIDER_NAME || '—'));
+    html += statRow('Provider', escapeHtml(data.provider || 'Unavailable'));
     html += statRow('Upstream', escapeHtml(UPSTREAM_URL || '—'));
     html += statRow('Model', escapeHtml(data.model || '—'));
     html += statRow('Uptime', formatUptime(data.uptime_s || 0));
@@ -2526,7 +2532,14 @@ async function tick(snapshot) {
     const d = snapshot || await (await fetch('/api/data')).json();
     if (d.upstream && d.upstream !== UPSTREAM_URL) return location.reload();
     memoryPanel.update(d.error ? null : d);
-    graphite.render(d.error ? null : d);
+    if (Array.isArray(d.capabilities)) {
+      capabilities.clear();
+      d.capabilities.forEach(feature=>capabilities.add(feature));
+      for (const feature of ['controls','benchmark','chat'])
+        document.body.classList.toggle('no-'+feature,!capabilities.has(feature));
+      if (!capabilities.has('chat') && window.currentView==='chat') location.reload();
+    }
+    graphite.render(d.error && !d.inventory_only ? null : d);
     respReceived = true;
     if (d.error) {
       document.getElementById('server-status-text').textContent = d.error;
@@ -2648,7 +2661,7 @@ async function tick(snapshot) {
     // (short "Done" flash) and were inflating the "N/8" indicator past max.
     const liveLanes = activeLanes.filter(l => l.status !== 'completed');
     const activeCount = liveLanes.length;
-    const maxLanes = d.max_concurrent_requests || 8;
+    const maxLanes = Number.isInteger(d.max_concurrent_requests) && d.max_concurrent_requests>0 ? d.max_concurrent_requests : '—';
     const maxContext = d.max_context || 0;
     const kvCapacityTokens = d.kv_capacity_tokens || 0;
     
@@ -2694,7 +2707,7 @@ async function tick(snapshot) {
       `;
       
       // Show lane indicators (filled = active, empty = available)
-      for (let i = 1; i <= maxLanes; i++) {
+      for (let i = 1; i <= Math.min(256,maxLanes); i++) {
         const isActive = (d.active_lanes || []).some(l=>l.slot===i && l.status!=='completed');
         const color = isActive ? 'rgb(var(--green-500))' : 'rgb(var(--neutral-200))';
         html += `<div style="width:12px;height:12px;border-radius:3px;background:${color}" title="Lane ${i}${isActive ? ' (active)' : ''}"></div>`;
@@ -3392,6 +3405,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if changing:
                 previous, storage = storage, candidate
                 PROVIDER.upstream = upstream
+                PROVIDER.verified_url = None
                 endpoint_epoch = os.urandom(16).hex()
                 PROVIDER._speed_samples.clear()
                 PROVIDER._decode_rate_window.clear()
@@ -3426,12 +3440,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == '/api/servers':
             with storage_lock:
                 data = collector.snapshot()[1]
-                splash = {key:data.get(key) for key in ('ready','model','requests_active','schema_version','uptime_s')}
+                splash = {key:data.get(key) for key in ('ready','model','requests_active','schema_version','uptime_s','provider','inventory','inventory_only','engine_version')}
                 splash['capabilities'] = PROVIDER.capabilities(READ_ONLY)
             adapter = OllamaProvider()
             ollama = adapter.collect()
+            ollama['upstream'] = adapter.upstream
             ollama['capabilities'] = adapter.capabilities(READ_ONLY)
-            return self._send_json(200, dict(splash=splash, ollama=ollama))
+            return self._send_json(200, dict(primary=splash, splash=splash, ollama=ollama))
         if self.path == '/api/events':
             return self._stream()
         if self.path == '/api/bench/history':
@@ -3555,22 +3570,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps(config_options).encode())
         elif self.path == '/api/models':
-            # Raw model status from provider
-            try:
-                import urllib.request
-                url = f'{PROVIDER.upstream}/status'
-                with urllib.request.urlopen(url, timeout=5) as r:
-                    status = json.loads(r.read())
-                
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps(status).encode())
-            except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
+            data = collector.snapshot()[1]
+            if data.get('provider') != 'Splash':
+                return self._send_json(200, {'error': data.get('error', 'Inventory unavailable')})
+            return self._send_json(200, PROVIDER._fetch_json(PROVIDER.upstream + '/status') or
+                                   {'error': 'Model status unavailable'})
         elif self.path == '/' or self.path == '/index.html':
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')

@@ -12,6 +12,7 @@ from providers.splash_provider import SplashProvider
 class SlowClientTests(unittest.TestCase):
     def test_short_upload_never_reaches_mutation(self):
         provider = SplashProvider(app.cockpit_settings.DEFAULT_UPSTREAM)
+        provider.verified_url = provider.upstream
         with patch.object(app, 'PROVIDER', provider), patch.object(app, 'READ_ONLY', False), \
                 patch('urllib.request.urlopen') as forward, patch.object(app, 'get_active_run', return_value=True), \
                 patch.object(app, 'collector', app.Collector(None, None)), \
@@ -32,6 +33,7 @@ class SlowClientTests(unittest.TestCase):
 
     def test_blocked_response_leaves_shared_locks_free(self):
         provider = SplashProvider(app.cockpit_settings.DEFAULT_UPSTREAM)
+        provider.verified_url = provider.upstream
         collector = app.Collector(lambda: {'ready': True, 'model': 'fixture'}, lambda *_: None)
         collector.collect_once()
         with patch.object(app, 'PROVIDER', provider), patch.object(app, 'collector', collector), \

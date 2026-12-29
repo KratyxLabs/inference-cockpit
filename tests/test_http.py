@@ -10,6 +10,9 @@ from collector import Collector
 
 class HTTPTests(unittest.TestCase):
     def setUp(self):
+        verified = patch.object(app.PROVIDER, 'verified_url', app.PROVIDER.upstream)
+        verified.start()
+        self.addCleanup(verified.stop)
         self.server = app.ThreadingHTTPServer(('127.0.0.1', 0), app.DashboardHandler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -125,10 +128,12 @@ class HTTPTests(unittest.TestCase):
 
     def test_unload_rejects_invalid_process_identity(self):
         from providers.splash_provider import SplashProvider
-        with patch.object(app, 'PROVIDER', SplashProvider('http://127.0.0.1:8000')), \
+        provider = SplashProvider('http://127.0.0.1:8000')
+        provider.verified_url = provider.upstream
+        with patch.object(app, 'PROVIDER', provider), \
                 patch.object(SplashProvider, 'service_target', return_value='gui/1/example'), \
-                patch('urllib.request.urlopen') as status, patch('subprocess.run') as run:
-            status.return_value.__enter__.return_value.read.return_value = b'{"instance":{"pid":-1}}'
+                patch.object(provider, '_fetch_json', return_value={'instance':{'pid':-1}}), \
+                patch('subprocess.run') as run:
             conn = HTTPConnection(*self.server.server_address, timeout=3)
             self.addCleanup(conn.close)
             conn.request('POST', '/api/server/unload', headers={'Host':'127.0.0.1:%d' % app.PORT})

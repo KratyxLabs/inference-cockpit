@@ -145,12 +145,13 @@ const graphite = (() => {
     el('table').querySelectorAll('tbody tr').forEach((tr,i)=>tr.onclick=()=>inspect(shown[i]));
   }
   function lanes(d) {
-    const max=d?.max_concurrent_requests||8;
+    const max=d?.max_concurrent_requests;
+    if (!Number.isInteger(max)||max<1) {put('count','—');put('max','—');put('summary','Capacity unavailable');el('lanes').replaceChildren();return;}
     const live=(d?.active_lanes||[]).filter(l=>l.status!=='completed' && l.slot);
     const decoding=live.filter(l=>l.status==='decoding').length;
     put('count',d?live.length:'—');put('max',d?max:'—');
     put('summary',d?[`${decoding} decoding`,live.length>decoding?`${live.length-decoding} prefill`:'',`${max-live.length} idle`].filter(Boolean).join(' · '):'Unavailable');
-    el('lanes').innerHTML=Array.from({length:max},(_,i)=>{
+    el('lanes').innerHTML=Array.from({length:Math.min(256,max)},(_,i)=>{
       const lane=live.find(l=>l.slot===i+1);
       const label=lane?`Request #${lane.id} · ${lane.status}`:d?'Idle':'Unavailable';
       const bars=[6,13,9,18,23,16,12,20,14,8,12,5].map((h,j)=>`M${2+j*4} ${13-(lane?h:3)/2}v${lane?h:3}`).join('');
@@ -162,7 +163,7 @@ const graphite = (() => {
     if (!active()) return;
     monitorView.update(d);
     rows=d?.recent_completed||[];
-    put('status',`Splash ${d?.ready?'online':d?'not ready':'offline'}`);
+    put('status',`${d?.provider||'Server'} ${d?.inventory_only?'inventory only':d?.ready?'online':d?'not ready':'offline'}`);
     el('status').className=d?.ready?'':'g-warn';
     const [model,quant]=(d?.model||'Server details').split('/').pop().split(':');
     const short=model.replace(/-A\d+B-GGUF$/i,'').replace(/-(\d+B)/i,' $1');

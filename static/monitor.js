@@ -1,6 +1,7 @@
 const monitorView = (() => {
   function diagnose(data, memory, backlog) {
     if (!data) return ['Connection lost. Waiting for telemetry.'];
+    if(data.inventory_only) return ['Inventory only. See Models for available models.'];
     const alerts=[];
     if(data.storage_error) alerts.push('Telemetry storage failed. Live data only.');
     if(data.ready===false) alerts.push('Server not ready');

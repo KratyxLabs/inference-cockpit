@@ -1,11 +1,15 @@
-# Inference Cockpit · v0.12.0
+# Inference Cockpit · v0.13.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
 persisted usage history with an hourly heatmap.
 
 Stdlib-only Python: **no runtime dependencies.** Run `dashboard.py` from a
-complete checkout without building, or install the wheel. Splash is the primary backend.
+complete checkout without building, or install the wheel. Splash provides full telemetry. The configured server is identified by
+its API responses, not its port. If Splash status is absent, Cockpit checks
+Ollama tags and then OpenAI-compatible `/v1/models` on that same endpoint.
+These fallbacks provide inventory only: no chat, benchmarks or process controls.
+A model list does not indicate that a model is loaded.
 **Servers** can also inspect the local Ollama inventory at `127.0.0.1:11434`.
 It does not load Ollama models, benchmark them, or switch your inference endpoint.
 `GET /api/servers` lists each adapter's allowed capabilities independently of
@@ -85,7 +89,7 @@ From the directory containing the wheel, use a dedicated virtual environment:
 
 ```bash
 python3 -m venv ~/.venvs/inference-cockpit
-~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.12.0-py3-none-any.whl
+~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.13.0-py3-none-any.whl
 ~/.venvs/inference-cockpit/bin/inference-cockpit
 ```
 
@@ -181,7 +185,7 @@ already installed. Build in a clean checkout, not a directory with extra Python 
 
 ```bash
 python3 -m pip wheel --no-index --no-deps --no-build-isolation -w dist .
-python3 tests/wheel_smoke.py dist/inference_cockpit-0.12.0-py3-none-any.whl
+python3 tests/wheel_smoke.py dist/inference_cockpit-0.13.0-py3-none-any.whl
 ```
 
 The smoke test installs into a temporary venv with its own home, state and

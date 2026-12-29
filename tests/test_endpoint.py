@@ -48,6 +48,7 @@ class EndpointTests(unittest.TestCase):
         from io import BytesIO
         from providers.splash_provider import SplashProvider
         provider = SplashProvider(app.cockpit_settings.DEFAULT_UPSTREAM)
+        provider.verified_url = provider.upstream
         c = app.Collector(lambda: {'ready': True, 'model': 'fixture'}, lambda d, t: None)
         with patch.object(app, 'PROVIDER', provider), patch.object(app, 'collector', c), \
                 patch.object(app, 'storage'), patch.object(app, 'get_active_run', return_value=None), \

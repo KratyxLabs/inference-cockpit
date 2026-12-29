@@ -17,6 +17,8 @@ import urllib.request
 from collections import deque
 
 from .base import InferenceServerProvider
+from .discovery import identify, _splash_result
+from .ollama_provider import NoRedirect
 
 # Rolling window for speed averaging (5 minutes = 300 seconds)
 SPEED_WINDOW_S = 300
@@ -39,12 +41,15 @@ class SplashProvider(InferenceServerProvider):
         return None
 
     def capabilities(self, read_only=False):
+        if self.verified_url != self.upstream:
+            return ['inventory']
         allowed = super().capabilities(read_only)
         if not read_only and self.service_target():
             allowed.append('controls')
         return allowed
 
     def __init__(self, upstream=None):
+        self.verified_url = None
         self.upstream = upstream or os.environ.get('SPLASH_UPSTREAM', 'http://127.0.0.1:8000')
         # Rolling speed samples: (timestamp, prefill_tps, gen_tps)
         self._speed_samples = deque(maxlen=1000)
@@ -55,12 +60,21 @@ class SplashProvider(InferenceServerProvider):
 
     # ---- low-level fetch helpers -------------------------------------------
 
+    @staticmethod
+    def _get(url, timeout=5):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        with opener.open(url, timeout=timeout) as response:
+            return json.loads(response.read(2 * 1024 * 1024))
+
     def _fetch_json(self, url):
         try:
-            with urllib.request.urlopen(url, timeout=5) as r:
-                return json.loads(r.read())
-        except Exception:
+            return self._get(url)
+        except (OSError, ValueError):
             return None
+
+    def discover(self, status):
+        url = self.upstream
+        return identify(url, lambda path: status if path == url + '/status' else self._get(path, 1))
 
     def _fetch_text(self, url):
         try:
@@ -168,12 +182,17 @@ class SplashProvider(InferenceServerProvider):
     def collect(self):
         """Fetch and normalize Splash state into the dashboard data dict."""
         status = self._fetch_json(f'{self.upstream}/status')
+        if not _splash_result(status):
+            self.verified_url = None
+            inventory = self.discover(status)
+            kind = 'Ollama' if inventory['engine'] == 'ollama' else 'OpenAI-compatible'
+            detected = inventory['ready']
+            return dict(error='Inventory only' if detected else 'No supported server detected',
+                        provider=kind if detected else None, inventory=inventory['models'],
+                        engine_version=inventory['version'], inventory_only=detected, ready=False)
         metrics_text = self._fetch_text(f'{self.upstream}/metrics')
 
-        if not status:
-            return {'error': f'Cannot reach Splash at {self.upstream}'}
-
-        data = {'kv_format': status.get('identity', {}).get('kv', {}).get('format'),
+        data = {'provider': 'Splash', 'kv_format': status.get('identity', {}).get('kv', {}).get('format'),
                 'schema_version': status.get('schema_version'),
                 'engine_version': status.get('version')}
 
@@ -223,7 +242,7 @@ class SplashProvider(InferenceServerProvider):
         budget = status.get('memory_plan', {}).get('budget', {})
         data['kv_capacity_gb'] = budget.get('kv_capacity_bytes', 0) / (1024**3)
         data['kv_capacity_tokens'] = budget.get('kv_capacity_tokens', 0)
-        data['max_concurrent_requests'] = budget.get('concurrent_requests', 8)
+        data['max_concurrent_requests'] = budget.get('concurrent_requests')
 
         # Admission / queue
         admission = status.get('admission', {})
@@ -262,8 +281,7 @@ class SplashProvider(InferenceServerProvider):
 
         # Models list — filter to the served model (fall back to all)
         try:
-            models_resp = urllib.request.urlopen(f'{self.upstream}/v1/models', timeout=5)
-            models_data = json.loads(models_resp.read().decode())
+            models_data = self._fetch_json(f'{self.upstream}/v1/models') or {}
             all_models = models_data.get('data', [])
             served_model_name = instance.get('model', '')
             filtered = [m for m in all_models if m.get('id') == served_model_name]
@@ -334,6 +352,7 @@ class SplashProvider(InferenceServerProvider):
         tick_host = loop.get('tick_host_ms', {})
         data['tick_p99_ms'] = tick_host.get('p99', 0)
 
+        self.verified_url = self.upstream
         return data
 
 
