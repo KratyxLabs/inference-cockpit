@@ -107,7 +107,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.7.0'
+__version__ = '0.8.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -608,7 +608,9 @@ body.ui-dense .card-header {
 body.ui-dense .card-body {
   padding: 16px;
 }
-.read-only :is(#restart-btn,#unload-btn,#clear-btn,#bench-run-btn,[data-view="chat"],[data-page="chat"],#settings-upstream,[onclick="saveUpstream()"] ){display:none!important}
+.no-controls :is(#restart-btn,#unload-btn),.no-benchmark #bench-run-btn,
+.no-chat :is([data-view="chat"],[data-page="chat"]),
+.read-only :is(#clear-btn,#settings-upstream,[onclick="saveUpstream()"]){display:none!important}
 __GRAPHITE_CSS__
 __TRENDS_CSS__
 __LAB_CSS__
@@ -862,6 +864,7 @@ __GRAPHITE_HTML__
 const PROVIDER_NAME = "__PROVIDER_NAME__";
 const UPSTREAM_URL = __UPSTREAM_URL_JSON__;
 const readOnly = __READ_ONLY__;
+const capabilities = new Set(__CAPABILITIES__);
 
 // Global helper for stat rows (used by Models, Settings views)
 function statRow(label, value) {
@@ -893,6 +896,9 @@ window.currentView = 'dashboard';
 
 // Handle navigation clicks
 function initNavigation() {
+  for (const feature of ['controls','benchmark','chat']) {
+    document.body.classList.toggle('no-'+feature, !capabilities.has(feature));
+  }
   if (readOnly) {
     document.body.classList.add('read-only');
     document.querySelector('.nav-brand').append(' · Read only');
@@ -909,7 +915,7 @@ function initNavigation() {
 }
 
 function switchView(view) {
-  if (readOnly && view==='chat') return;
+  if (!capabilities.has('chat') && view==='chat') return;
   window.currentView = view;
   
   // Update active nav item
@@ -3254,9 +3260,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if READ_ONLY:
             return self._deny(403, 'Cockpit is read-only')
-        if self.path in ('/api/server/restart', '/api/server/unload') and PROVIDER.upstream not in (
-                'http://127.0.0.1:8000', 'http://localhost:8000'):
-            return self._deny(403, 'Server controls require the local Splash service')
+        required = {'/api/server/restart': 'controls', '/api/server/unload': 'controls',
+                    '/api/bench/run': 'benchmark', '/api/chat': 'chat'}.get(self.path)
+        with storage_lock:
+            upstream = PROVIDER.upstream
+            if required and required not in PROVIDER.capabilities(READ_ONLY):
+                return self._deny(403, 'Action unavailable for this provider')
         try:
             content_length = int(self.headers.get('Content-Length', 0) or 0)
         except ValueError:
@@ -3358,10 +3367,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 import subprocess
                 # Get PID from status endpoint
                 import urllib.request
-                with urllib.request.urlopen(f'{PROVIDER.upstream}/status', timeout=5) as r:
+                with urllib.request.urlopen(f'{upstream}/status', timeout=5) as r:
                     status = json.loads(r.read())
                 pid = status.get('instance', {}).get('pid')
-                if not pid:
+                if type(pid) is not int or pid <= 1:
                     raise ValueError('Could not determine server PID')
                 
                 # Kill the process gracefully
@@ -3442,9 +3451,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._send_json(200, meter.report(since))
             return self._send_json(200, summarize(Path.home() / '.hermes', PROVIDER.upstream, since))
         if self.path == '/api/servers':
-            data = collector.snapshot()[1]
-            splash = {key:data.get(key) for key in ('ready','model','requests_active','schema_version','uptime_s')}
-            return self._send_json(200, dict(splash=splash, ollama=OllamaProvider().collect()))
+            with storage_lock:
+                data = collector.snapshot()[1]
+                splash = {key:data.get(key) for key in ('ready','model','requests_active','schema_version','uptime_s')}
+                splash['capabilities'] = PROVIDER.capabilities(READ_ONLY)
+            adapter = OllamaProvider()
+            ollama = adapter.collect()
+            ollama['capabilities'] = adapter.capabilities(READ_ONLY)
+            return self._send_json(200, dict(splash=splash, ollama=ollama))
         if self.path == '/api/events':
             return self._stream()
         if self.path == '/api/bench/history':
@@ -3678,7 +3692,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
             # Replace placeholders with actual provider info
-            html = PAGE.replace('__PROVIDER_NAME__', PROVIDER.name).replace('__UPSTREAM_URL_JSON__', json.dumps(PROVIDER.upstream)).replace('__READ_ONLY__', json.dumps(READ_ONLY))
+            with storage_lock:
+                html = (PAGE.replace('__PROVIDER_NAME__', PROVIDER.name)
+                        .replace('__UPSTREAM_URL_JSON__', json.dumps(PROVIDER.upstream))
+                        .replace('__READ_ONLY__', json.dumps(READ_ONLY))
+                        .replace('__CAPABILITIES__', json.dumps(PROVIDER.capabilities(READ_ONLY))))
             self.wfile.write(html.encode())
         else:
             self.send_response(404)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Servers lists adapter capabilities separately from readiness. The dashboard hides unavailable actions and checks permissions again on POST. Ollama remains inventory-only.
+
 ## 0.7.0
 
 - Agents shows observed counter changes and per-profile coverage. Select Active record totals for the previous last-seen view. No session IDs are written to disk or returned by the dashboard.

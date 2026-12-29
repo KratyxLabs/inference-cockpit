@@ -27,6 +27,9 @@ def check(browser, width, height):
             .filter(e=>e.clientWidth && (e===document.documentElement ? e.scrollWidth>innerWidth :
               e.getBoundingClientRect().right>innerWidth+1 && !e.closest('#g-side,[hidden]')))
             .map(e=>e.id||e.tagName)''')
+        if view == 'servers':
+            expect(page.locator('#g-servers article').first).to_contain_text('telemetry')
+            expect(page.locator('#g-servers article').last).to_contain_text('Adapter: inventory')
         if view == 'agents':
             expect(page.locator('#g-profiles')).not_to_contain_text('Reading local counters')
             expect(page.locator('#g-profiles')).not_to_contain_text('Cannot read')

@@ -10,13 +10,16 @@ const serverView = (() => {
       if(!response.ok) throw Error();
       const {splash,ollama}=await response.json();
       if(current!==generation) return;
+      const features = provider => escapeHtml((provider.capabilities || []).join(' · '));
       const models=ollama.models||[];
       panel.innerHTML=`<article class="g-panel"><div class="g-flex"><h2>Splash</h2><strong class="${splash.ready?'g-ok':'g-warn'}">${splash.ready?'Ready':'Unavailable'}</strong></div>
         <p>Primary · ${escapeHtml(UPSTREAM_URL)}</p><h3>${escapeHtml(splash.model||'No model reported')}</h3>
         <p>${splash.requests_active??'—'} active · schema ${escapeHtml(splash.schema_version??'—')}</p>
+        <p>Adapter: ${features(splash)}</p>
         <button class="g-ok" data-page="details">Server details ›</button></article>
         <article class="g-panel"><div class="g-flex"><h2>Ollama</h2><strong class="${ollama.ready?'g-ok':'g-warn'}">${ollama.ready?'Online':'Unavailable'}</strong></div>
         <p>Local inventory · 127.0.0.1:11434 ${ollama.ready?'· v'+escapeHtml(ollama.engine_version):''}</p>
+        <p>Adapter: ${features(ollama)}</p>
         ${models.map(m=>`<h3>${escapeHtml(m.name)}</h3><p>${escapeHtml(m.parameters||'')} ${escapeHtml(m.quant||'')} · ${size(m.size_bytes)} on disk</p><p>${m.loaded?'Loaded · '+size(m.vram_bytes)+' VRAM':'Not loaded'}</p>`).join('')}
         ${!models.length?`<p>${ollama.ready?'No installed models':'No response from the local service.'}</p>`:''}</article>`;
     } catch {if (current===generation) panel.textContent='Inventory unavailable. Retrying in 15 seconds.';}

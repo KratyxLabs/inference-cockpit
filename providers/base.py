@@ -24,6 +24,14 @@ class InferenceServerProvider(ABC):
 
     #: Human-readable name of the server type (e.g. "splash").
     name = "abstract"
+    supported = frozenset()
+
+    def capabilities(self, read_only=False):
+        """Explicit adapter support, filtered by policy, not live readiness."""
+        allowed = self.supported
+        if read_only:
+            allowed = allowed.intersection({'inventory', 'telemetry'})
+        return sorted(allowed)
 
     @abstractmethod
     def collect(self):

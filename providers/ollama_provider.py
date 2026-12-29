@@ -11,6 +11,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class OllamaProvider(InferenceServerProvider):
     name = 'ollama'
+    supported = frozenset({'inventory'})
     upstream = 'http://127.0.0.1:11434'
 
     def _get(self, path):

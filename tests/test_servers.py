@@ -14,6 +14,16 @@ class Servers(unittest.TestCase):
         self.assertEqual(result['models'][0]['vram_bytes'],24)
         self.assertNotIn('private',str(result))
 
+    def test_capabilities_are_explicit_and_policy_limited(self):
+        from providers.splash_provider import SplashProvider
+        local = SplashProvider('http://127.0.0.1:8000')
+        other = SplashProvider('http://127.0.0.1:8001')
+        self.assertEqual(OllamaProvider().capabilities(), ['inventory'])
+        self.assertIn('controls', local.capabilities())
+        self.assertNotIn('controls', other.capabilities())
+        self.assertIn('benchmark', other.capabilities())
+        self.assertEqual(local.capabilities(read_only=True), ['inventory', 'telemetry'])
+
     def test_offline_is_not_idle(self):
         provider=OllamaProvider()
         with patch.object(provider,'_get',side_effect=TimeoutError()):

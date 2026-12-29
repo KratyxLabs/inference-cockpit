@@ -30,7 +30,7 @@ const graphite = (() => {
     if (open) el('nav').querySelector('[aria-current]').focus();
   }
   function navigate(next, remember=true) {
-    if (!Object.hasOwn(pages,next) || (next==='chat' && readOnly)) next='overview';
+    if (!Object.hasOwn(pages,next) || (next==='chat' && !capabilities.has('chat'))) next='overview';
     serverView.toggle(next==='servers');
     if (remember && location.hash!=='#'+next) history.pushState(null,'','#'+next);
     document.body.classList.toggle('compact-monitor',next==='monitor');

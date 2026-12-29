@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.7.0
+# Inference Cockpit · v0.8.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -8,6 +8,9 @@ Stdlib-only Python: **no dependencies, no build step, no package installs.**
 Run `dashboard.py` from a complete checkout. Splash is the primary backend.
 **Servers** can also inspect the local Ollama inventory at `127.0.0.1:11434`.
 It does not load Ollama models, benchmark them, or switch your inference endpoint.
+`GET /api/servers` lists each adapter's allowed capabilities independently of
+current readiness. Process controls are local Splash only; read-only mode
+removes controls, chat and benchmark execution.
 
 Graphite is the default for new browsers. Existing layout preferences are preserved.
 

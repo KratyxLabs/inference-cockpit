@@ -26,6 +26,13 @@ class SplashProvider(InferenceServerProvider):
     """Provider for the Splash inference server (:8000 /status + /metrics)."""
 
     name = "splash"
+    supported = frozenset({'inventory', 'telemetry', 'benchmark', 'chat'})
+
+    def capabilities(self, read_only=False):
+        allowed = super().capabilities(read_only)
+        if not read_only and self.upstream in ('http://127.0.0.1:8000', 'http://localhost:8000'):
+            allowed.append('controls')
+        return allowed
 
     def __init__(self, upstream=None):
         self.upstream = upstream or os.environ.get('SPLASH_UPSTREAM', 'http://127.0.0.1:8000')

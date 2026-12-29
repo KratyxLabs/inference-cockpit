@@ -76,6 +76,32 @@ class HTTPTests(unittest.TestCase):
             storage.agents.sample.assert_called_once()
             self.assertEqual(self.get('/api/agents?mode=bad').status, 400)
 
+    def test_inventory_only_rejects_inference(self):
+        with patch.object(app, 'PROVIDER', app.OllamaProvider()), patch.object(app, 'READ_ONLY', False):
+            conn = HTTPConnection(*self.server.server_address, timeout=3)
+            self.addCleanup(conn.close)
+            conn.request('POST', '/api/bench/run', body=b'{}', headers={'Host':'127.0.0.1:%d' % app.PORT})
+            self.assertEqual(conn.getresponse().status, 403)
+
+    def test_read_only_capabilities(self):
+        with patch.object(app, 'READ_ONLY', True), patch.object(app, 'collector', app.Collector(None, None)), \
+                patch.object(app.OllamaProvider, 'collect', return_value={'ready': False}):
+            data = json.load(self.get('/api/servers'))
+            self.assertEqual(data['splash']['capabilities'], ['inventory', 'telemetry'])
+            self.assertEqual(data['ollama']['capabilities'], ['inventory'])
+            self.assertTrue(b'const capabilities = new Set(["inventory", "telemetry"])' in self.get('/').read())
+
+    def test_unload_rejects_invalid_process_identity(self):
+        from providers.splash_provider import SplashProvider
+        with patch.object(app, 'PROVIDER', SplashProvider('http://127.0.0.1:8000')), \
+                patch('urllib.request.urlopen') as status, patch('subprocess.run') as run:
+            status.return_value.__enter__.return_value.read.return_value = b'{"instance":{"pid":-1}}'
+            conn = HTTPConnection(*self.server.server_address, timeout=3)
+            self.addCleanup(conn.close)
+            conn.request('POST', '/api/server/unload', headers={'Host':'127.0.0.1:%d' % app.PORT})
+            self.assertEqual(conn.getresponse().status, 500)
+            run.assert_not_called()
+
     def test_assets(self):
         page = self.get('/').read()
         for value in [b'g-trends', b'/api/events', b'/api/bench/history']:
