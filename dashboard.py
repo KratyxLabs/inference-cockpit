@@ -125,7 +125,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.11.0'
+__version__ = '0.12.0'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -632,6 +632,7 @@ body.ui-dense .card-body {
 __GRAPHITE_CSS__
 __TRENDS_CSS__
 __LAB_CSS__
+__GRAPHITE-LEGACY_CSS__
 </style>
 </head>
 <body class="bg-grain">
@@ -1021,15 +1022,15 @@ function switchView(view) {
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                 <span class="title">Server Logs</span>
                 <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
-                  <button id="log-table-btn" onclick="setLogView('table')" style="padding:6px 12px;background:rgb(59, 130, 246);border:1px solid rgb(59, 130, 246);border-radius:6px;cursor:pointer;font-size:12px;color:white;font-weight:600">Table</button>
-                  <button id="log-raw-btn" onclick="setLogView('raw')" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
+                  <button id="log-table-btn" aria-pressed="true" onclick="setLogView('table')" style="padding:6px 12px;background:var(--action, rgb(59, 130, 246));border:1px solid var(--action, rgb(59, 130, 246));border-radius:6px;cursor:pointer;font-size:12px;color:white;font-weight:600">Table</button>
+                  <button id="log-raw-btn" aria-pressed="false" onclick="setLogView('raw')" style="padding:6px 12px;background:rgb(var(--neutral-50));border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;color:rgb(var(--neutral-700))">Raw</button>
                 </div>
               </div>
               <div class="card-body" style="padding:0">
                 <div id="logs-content" style="background:rgb(15, 15, 15);color:rgb(220, 220, 220);font-family:'Monaco','Menlo',monospace;font-size:12px;line-height:1.6;padding:0;max-height:700px;overflow-y:auto">
-                  <div id="log-detail-panel" style="display:none;padding:12px 16px;background:rgb(25, 25, 30);border-bottom:2px solid rgb(59, 130, 246);font-size:12px">
+                  <div id="log-detail-panel" style="display:none;padding:12px 16px;background:rgb(25, 25, 30);border-bottom:2px solid var(--action, rgb(59, 130, 246));font-size:12px">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                      <span style="font-weight:600;color:rgb(59, 130, 246)">Selected Log Entry</span>
+                      <span style="font-weight:600;color:var(--action, rgb(59, 130, 246))">Selected Log Entry</span>
                       <button onclick="hideLogDetail()" style="padding:4px 8px;background:rgb(40, 40, 45);border:1px solid rgb(60, 60, 65);border-radius:4px;cursor:pointer;font-size:11px;color:rgb(200, 200, 200)">Close</button>
                     </div>
                     <div id="log-detail-content" style="color:rgb(220, 220, 220);white-space:pre-wrap;word-break:break-word;line-height:1.5"></div>
@@ -1064,7 +1065,7 @@ function switchView(view) {
             <div class="card-header">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
               <span class="title">Splash Chat</span>
-              <a href="${escapeHtml(UPSTREAM_URL)}/" target="_blank" style="margin-left:auto;font-size:12px;color:rgb(59, 130, 246);text-decoration:none" title="Open in new tab">↗ Open in new tab</a>
+              <a href="${escapeHtml(UPSTREAM_URL)}/" target="_blank" style="margin-left:auto;font-size:12px;color:var(--action, rgb(59, 130, 246));text-decoration:none" title="Open in new tab">↗ Open in new tab</a>
             </div>
             <div class="card-body" style="padding:0;flex:1;display:flex;overflow:hidden">
               <iframe src="${escapeHtml(UPSTREAM_URL)}/" style="flex:1;border:none;width:100%;height:100%" title="Splash Chat"></iframe>
@@ -1142,7 +1143,7 @@ function switchView(view) {
                   <label style="display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:rgb(var(--neutral-500));margin-bottom:6px">Batch Sizes (optional)</label>
                   <div id="bench-batch-sizes" style="display:flex;flex-wrap:wrap;gap:8px"></div>
                 </div>
-                <button id="bench-run-btn" onclick="startBench()" style="padding:10px 20px;background:rgb(59, 130, 246);border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
+                <button id="bench-run-btn" onclick="startBench()" style="padding:10px 20px;background:var(--action, rgb(59, 130, 246));border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;color:white;white-space:nowrap">
                   Run Benchmark
                 </button>
               </div>
@@ -1156,7 +1157,7 @@ function switchView(view) {
               <div class="card-body">
                 <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
                   <div style="flex:1;height:8px;background:rgb(var(--neutral-200));border-radius:4px;overflow:hidden">
-                    <div id="bench-progress-bar" style="height:100%;background:rgb(59, 130, 246);width:0%;transition:width 0.3s"></div>
+                    <div id="bench-progress-bar" style="height:100%;background:var(--action, rgb(59, 130, 246));width:0%;transition:width 0.3s"></div>
                   </div>
                   <span id="bench-progress-text" style="font-size:12px;color:rgb(var(--neutral-600));font-weight:600">0%</span>
                 </div>
@@ -1246,7 +1247,7 @@ function switchView(view) {
                     </div>
                     <div style="display:flex;gap:8px;align-items:center">
                       <input id="settings-upstream" type="text" class="dash-select" style="min-width:220px;font-family:Monaco,Menlo,monospace" spellcheck="false" onkeydown="if (event.key === 'Enter') saveUpstream()">
-                      <button onclick="saveUpstream()" style="padding:6px 12px;background:rgb(59, 130, 246);border:1px solid rgb(59, 130, 246);border-radius:6px;cursor:pointer;font-size:12px;color:white;font-weight:600">Save</button>
+                      <button onclick="saveUpstream()" style="padding:6px 12px;background:var(--action, rgb(59, 130, 246));border:1px solid var(--action, rgb(59, 130, 246));border-radius:6px;cursor:pointer;font-size:12px;color:white;font-weight:600">Save</button>
                     </div>
                   </div>
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid rgb(var(--neutral-100))">
@@ -1279,7 +1280,7 @@ function switchView(view) {
                     </div>
                     <label style="position:relative;display:inline-block;width:44px;height:24px;cursor:pointer">
                       <input type="checkbox" id="settings-heatmap" checked onchange="saveSettings()" style="opacity:0;width:0;height:0">
-                      <span style="position:absolute;top:0;left:0;right:0;bottom:0;background:rgb(59, 130, 246);border-radius:12px;transition:0.2s">
+                      <span style="position:absolute;top:0;left:0;right:0;bottom:0;background:var(--action, rgb(59, 130, 246));border-radius:12px;transition:0.2s">
                         <span style="position:absolute;top:2px;left:22px;width:20px;height:20px;background:white;border-radius:50%;transition:0.2s"></span>
                       </span>
                     </label>
@@ -1460,7 +1461,7 @@ async function loadLogs() {
       } else if (levelText === 'WARNING') {
         levelColor = 'rgb(234, 179, 8)'; // yellow
       } else if (levelText === 'INFO') {
-        levelColor = 'rgb(59, 130, 246)'; // blue
+        levelColor = 'var(--action, rgb(59, 130, 246))'; // blue
       } else if (levelText === 'DEBUG' || levelText === 'TRACE') {
         levelColor = 'rgb(100, 100, 100)'; // darker gray
       }
@@ -1521,7 +1522,7 @@ function showLogDetail(row, time, level, module, message) {
   if (!detailContent || !detailPanel) return;
   
   let html = `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Time:</strong> ${escapeHtml(time)}</div>`;
-  html += `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Level:</strong> <span style="color:${level === 'ERROR' || level === 'CRITICAL' ? 'rgb(239, 68, 68)' : level === 'WARNING' ? 'rgb(234, 179, 8)' : level === 'INFO' ? 'rgb(59, 130, 246)' : 'rgb(150, 150, 150)'}">${escapeHtml(level)}</span></div>`;
+  html += `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Level:</strong> <span style="color:${level === 'ERROR' || level === 'CRITICAL' ? 'rgb(239, 68, 68)' : level === 'WARNING' ? 'rgb(234, 179, 8)' : level === 'INFO' ? 'var(--action, rgb(59, 130, 246))' : 'rgb(150, 150, 150)'}">${escapeHtml(level)}</span></div>`;
   if (module) {
     html += `<div style="margin-bottom:6px"><strong style="color:rgb(150, 150, 150)">Module:</strong> ${escapeHtml(module)}</div>`;
   }
@@ -1554,9 +1555,11 @@ function setLogView(mode) {
   
   // Update button styles
   if (tableBtn && rawBtn) {
+    tableBtn.setAttribute('aria-pressed', String(mode === 'table'));
+    rawBtn.setAttribute('aria-pressed', String(mode !== 'table'));
     if (mode === 'table') {
-      tableBtn.style.background = 'rgb(59, 130, 246)';
-      tableBtn.style.borderColor = 'rgb(59, 130, 246)';
+      tableBtn.style.background = 'var(--action, rgb(59, 130, 246))';
+      tableBtn.style.borderColor = 'var(--action, rgb(59, 130, 246))';
       tableBtn.style.color = 'white';
       tableBtn.style.fontWeight = '600';
       
@@ -1565,8 +1568,8 @@ function setLogView(mode) {
       rawBtn.style.color = 'rgb(var(--neutral-700))';
       rawBtn.style.fontWeight = 'normal';
     } else {
-      rawBtn.style.background = 'rgb(59, 130, 246)';
-      rawBtn.style.borderColor = 'rgb(59, 130, 246)';
+      rawBtn.style.background = 'var(--action, rgb(59, 130, 246))';
+      rawBtn.style.borderColor = 'var(--action, rgb(59, 130, 246))';
       rawBtn.style.color = 'white';
       rawBtn.style.fontWeight = '600';
       
@@ -1804,7 +1807,7 @@ function appendChatMessage(role, content, id = null) {
   const bubble = document.createElement('div');
   bubble.style.cssText = `max-width:80%;padding:12px 16px;border-radius:12px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;${
     role === 'user' 
-      ? 'background:rgb(59, 130, 246);color:white;border-bottom-right-radius:4px'
+      ? 'background:var(--action, rgb(59, 130, 246));color:white;border-bottom-right-radius:4px'
       : 'background:rgb(var(--neutral-100));color:rgb(var(--neutral-900));border-bottom-left-radius:4px'
   }`;
   bubble.textContent = content;
@@ -1852,7 +1855,7 @@ async function initBenchView() {
     const lengthsContainer = document.getElementById('bench-prompt-lengths');
     if (lengthsContainer) {
       lengthsContainer.innerHTML = config.prompt_lengths.map(len => `
-        <label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;background:${benchSelectedLengths.has(len) ? 'rgb(59, 130, 246)' : 'rgb(var(--white))'};color:${benchSelectedLengths.has(len) ? 'white' : 'rgb(var(--neutral-700))'}">
+        <label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;background:${benchSelectedLengths.has(len) ? 'var(--action, rgb(59, 130, 246))' : 'rgb(var(--white))'};color:${benchSelectedLengths.has(len) ? 'white' : 'rgb(var(--neutral-700))'}">
           <input type="checkbox" value="${len}" ${benchSelectedLengths.has(len) ? 'checked' : ''} 
                  onchange="toggleBenchLength(${len}, this.checked)" style="display:none">
           ${len.toLocaleString()}
@@ -1864,7 +1867,7 @@ async function initBenchView() {
     const batchContainer = document.getElementById('bench-batch-sizes');
     if (batchContainer) {
       batchContainer.innerHTML = config.batch_sizes.map(bs => `
-        <label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;background:${benchSelectedBatchSizes.has(bs) ? 'rgb(59, 130, 246)' : 'rgb(var(--white))'};color:${benchSelectedBatchSizes.has(bs) ? 'white' : 'rgb(var(--neutral-700))'}">
+        <label style="display:flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid rgb(var(--neutral-200));border-radius:6px;cursor:pointer;font-size:12px;background:${benchSelectedBatchSizes.has(bs) ? 'var(--action, rgb(59, 130, 246))' : 'rgb(var(--white))'};color:${benchSelectedBatchSizes.has(bs) ? 'white' : 'rgb(var(--neutral-700))'}">
           <input type="checkbox" value="${bs}" ${benchSelectedBatchSizes.has(bs) ? 'checked' : ''} 
                  onchange="toggleBenchBatchSize(${bs}, this.checked)" style="display:none">
           ${bs}
@@ -2044,7 +2047,7 @@ function renderSingleResults(results) {
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.tpot_ms ? r.tpot_ms.toFixed(2) : '—'}</td>
       <td style="padding:8px 12px;font-weight:600">${lab.fmt(r.wall_tps)}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(34, 197, 94)">${r.gen_tps ? r.gen_tps.toFixed(1) : '—'}</td>
-      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(59, 130, 246)">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:var(--action, rgb(59, 130, 246))">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.e2e_latency_s ? r.e2e_latency_s.toFixed(3) : '—'}</td>
       <td style="padding:8px 12px;font-variant-numeric:tabular-nums">${r.total_throughput ? r.total_throughput.toFixed(1) : '—'}</td>
     </tr>`;
@@ -2069,7 +2072,7 @@ function renderBatchResults(results) {
     
     return `<tr style="border-bottom:1px solid rgb(var(--neutral-100))">
       <td style="padding:8px 12px;font-weight:600">${r.batch_size}</td>
-      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:rgb(59, 130, 246)">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
+      <td style="padding:8px 12px;font-variant-numeric:tabular-nums;color:var(--action, rgb(59, 130, 246))">${r.pp_tps ? r.pp_tps.toFixed(1) : '—'}</td>
       <td style="padding:8px 12px;font-weight:600">${lab.fmt(r.wall_tps)}</td>
       <td style="padding:8px 12px">${lab.fmt(r.per_request_tps)}</td>
       <td style="padding:8px 12px">${r.scaling?lab.fmt(r.scaling,2)+'×':'—'}</td>
@@ -2426,9 +2429,11 @@ function toggleScheduler() {
 function updateScopeButtons() {
   const sessionBtn = document.getElementById('scope-session');
   const alltimeBtn = document.getElementById('scope-alltime');
+  sessionBtn.setAttribute('aria-pressed',String(window.usageScope==='session'));
+  alltimeBtn.setAttribute('aria-pressed',String(window.usageScope!=='session'));
   const clearBtn = document.getElementById('clear-btn');
   if (window.usageScope === 'session') {
-    sessionBtn.style.background = 'rgb(59, 130, 246)';  // blue-500
+    sessionBtn.style.background = 'var(--action, rgb(59, 130, 246))';  // blue-500
     sessionBtn.style.color = 'white';
     alltimeBtn.style.background = 'rgb(var(--neutral-50))';
     alltimeBtn.style.color = 'rgb(var(--neutral-700))';
@@ -2437,7 +2442,7 @@ function updateScopeButtons() {
     // history), so hide the button to avoid a no-op that looks broken.
     if (clearBtn) clearBtn.style.display = 'flex';
   } else {
-    alltimeBtn.style.background = 'rgb(59, 130, 246)';  // blue-500
+    alltimeBtn.style.background = 'var(--action, rgb(59, 130, 246))';  // blue-500
     alltimeBtn.style.color = 'white';
     sessionBtn.style.background = 'rgb(var(--neutral-50))';
     sessionBtn.style.color = 'rgb(var(--neutral-700))';
@@ -3092,7 +3097,7 @@ scheduleRefresh();
 </html>"""
 
 # Ship the views inline without requiring a build step or a public static route.
-for filename in ('graphite.html', 'graphite.css', 'graphite.js', 'memory.js', 'trends.css', 'trends.js', 'lab.js', 'lab.css', 'monitor.js', 'servers.js'):
+for filename in ('graphite.html', 'graphite.css', 'graphite-legacy.css', 'graphite.js', 'memory.js', 'trends.css', 'trends.js', 'lab.js', 'lab.css', 'monitor.js', 'servers.js'):
     asset = Path(__file__).with_name('static') / filename
     tag = filename.replace('.', '_').upper()
     PAGE = PAGE.replace(f'__{tag}__', asset.read_text(encoding='utf-8'))

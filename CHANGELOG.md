@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- Unify inherited views with Graphite surfaces and accent colors in both themes. Preserve older layouts and make toggle selection explicit to assistive technology.
+
 ## 0.11.0
 
 - Show the inference budget separately from dashboard host RAM. Distinguish free and available memory and avoid subtracting remote or discrete GPU use.

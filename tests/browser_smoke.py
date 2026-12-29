@@ -27,6 +27,20 @@ def check(browser, width, height):
             .filter(e=>e.clientWidth && (e===document.documentElement ? e.scrollWidth>innerWidth :
               e.getBoundingClientRect().right>innerWidth+1 && !e.closest('#g-side,[hidden]')))
             .map(e=>e.id||e.tagName)''')
+        if view == 'overview':
+            expect(page.locator('#g-memory')).to_contain_text('Dashboard host RAM')
+            expect(page.locator('#g-memory')).to_contain_text('Inference budget')
+        if view == 'logs':
+            for mode in ('raw','table'):
+                toggle = page.locator(f'#log-{mode}-btn')
+                toggle.click()
+                expect(toggle).to_have_attribute('aria-pressed', 'true')
+                assert toggle.evaluate("""e=>{
+                    const probe=document.createElement('span');
+                    probe.style.color='var(--mint)';e.append(probe);
+                    const matches=getComputedStyle(e).color===getComputedStyle(probe).color;
+                    probe.remove();return matches;
+                }""")
         if view == 'servers':
             expect(page.locator('#g-servers article').first).to_contain_text('telemetry')
             expect(page.locator('#g-servers article').last).to_contain_text('Adapter: inventory')

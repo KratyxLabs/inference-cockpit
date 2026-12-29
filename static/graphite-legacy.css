@@ -1,0 +1,95 @@
+/* Inherited views use RGB triplets; map them onto Graphite surfaces. */
+.ui-graphite{
+  --action:var(--mint);
+  --white:255 255 255;
+  --neutral-50:243 245 248;--neutral-100:233 237 243;--neutral-200:218 224 231;
+  --neutral-300:162 170 184;--neutral-400:86 98 113;--neutral-500:86 98 113;
+  --neutral-600:64 74 87;--neutral-700:24 32 42;--neutral-800:24 32 42;--neutral-900:16 18 21;
+  background:var(--paper);color:var(--ink);color-scheme:light;
+}
+.ui-graphite[data-theme="dark"],[data-theme="dark"] .ui-graphite{
+  --white:24 27 32;
+  --neutral-50:16 18 21;--neutral-100:24 27 32;--neutral-200:42 46 53;
+  --neutral-300:86 98 113;--neutral-400:162 170 184;--neutral-500:162 170 184;
+  --neutral-600:218 224 231;--neutral-700:243 245 248;--neutral-800:243 245 248;--neutral-900:243 245 248;
+  color-scheme:dark;
+}
+
+/* --------------------------------------------------------------- headings */
+.ui-graphite h1{color:var(--ink);font-size:24px;letter-spacing:-.5px}
+.ui-graphite h2{color:var(--ink);font-size:18px;font-weight:600;letter-spacing:-.3px}
+.ui-graphite h3{color:var(--ink);font-size:15px;font-weight:600}
+.ui-graphite .card-header .title{color:var(--ink);font-weight:600}
+
+/* ------------------------------------------------------------------ cards */
+.ui-graphite .card{background:var(--sheet);border:1px solid var(--edge);border-radius:12px}
+.ui-graphite .card-header{border-bottom:1px solid var(--edge);color:var(--ink)}
+.ui-graphite .card-body{color:var(--ink)}
+.ui-graphite .g-history{background:var(--sheet);border:1px solid var(--edge);border-radius:12px}
+.ui-graphite [data-page="history"]{color:var(--ink)}
+
+/* ----------------------------------------------------------------- tables */
+.ui-graphite table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ui-graphite th{color:var(--dim);font-size:12px;font-weight:600;text-align:left}
+.ui-graphite td{color:var(--ink);font-size:13px}
+.ui-graphite :is(th,td){padding:10px 12px;border-bottom:1px solid var(--edge)}
+.ui-graphite tbody tr:hover{background:var(--chip)}
+
+/* --------------------------------------------------------------- controls */
+.ui-graphite button{cursor:pointer}
+.ui-graphite select,.ui-graphite input,.ui-graphite textarea,.ui-graphite .dash-select{
+  background-color:var(--sheet);color:var(--ink);border:1px solid var(--edge);border-radius:8px;
+  padding:7px 10px;font:inherit;accent-color:var(--mint);
+}
+.ui-graphite :focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.ui-graphite [aria-current],.ui-graphite .active,.ui-graphite [aria-pressed="true"],.ui-graphite input:checked{color:var(--mint)}
+
+/* --------------------------------------------- inline RGB neutralisation */
+.ui-graphite :is(#scope-session,#scope-alltime,#log-table-btn,#log-raw-btn){background:var(--chip)!important;color:var(--dim)!important;border:1px solid var(--edge)!important}
+.ui-graphite :is(#scope-session,#scope-alltime,#log-table-btn,#log-raw-btn)[aria-pressed="true"]{background:var(--wash)!important;color:var(--mint)!important;border-color:var(--mint)!important;font-weight:600}
+.ui-graphite #settings-content button[onclick="saveUpstream()"]{color:var(--paper)!important}
+.ui-graphite #logs-tbody td:not(:nth-child(2)){color:var(--ink)!important}
+.ui-graphite #logs-tbody tr{border-color:var(--edge)!important}
+.ui-graphite #logs-table-view thead{background:var(--chip)!important}
+.ui-graphite #logs-content pre{color:var(--ink)!important}
+.ui-graphite #bench-run-btn{background:var(--mint)!important;color:var(--paper)!important}
+.ui-graphite #bench-progress-bar{background:var(--mint)!important}
+.ui-graphite #logs-content{background:var(--sheet)!important;color:var(--ink)!important}
+.ui-graphite #logs-raw-view{color:var(--ink)!important}
+.ui-graphite #log-detail-panel{background:var(--chip)!important;border-bottom:2px solid var(--mint)!important}
+.ui-graphite #log-detail-panel span{color:var(--mint)!important}
+.ui-graphite #log-detail-panel button{background:var(--sheet)!important;border:1px solid var(--edge)!important;color:var(--ink)!important}
+.ui-graphite #log-detail-content{color:var(--ink)!important}
+.ui-graphite #logs-table-view thead th{background:var(--chip)!important;color:var(--dim)!important;border-bottom:1px solid var(--edge)!important}
+
+/* --------------------------------------------------- per-view coverage */
+/* Models */
+.ui-graphite #models-content-inner,.ui-graphite #models-body,.ui-graphite #models-memory-body{color:var(--ink)}
+.ui-graphite .usage-tiles>div{background:var(--sheet);border:1px solid var(--edge);border-radius:10px}
+/* Details */
+.ui-graphite [data-page="details"],.ui-graphite [data-view="details"]{color:var(--ink)}
+.ui-graphite #scheduler-details{border-top:1px solid var(--edge);color:var(--ink)}
+/* Bench */
+.ui-graphite #bench-prompt-lengths button,.ui-graphite #bench-batch-sizes button{background:var(--chip);border:1px solid var(--edge);color:var(--ink);border-radius:6px;padding:6px 10px;font-size:12px}
+.ui-graphite #bench-current-test,.ui-graphite #bench-progress-text{color:var(--dim)}
+/* Settings */
+.ui-graphite [data-page="settings"],.ui-graphite [data-view="settings"]{color:var(--ink)}
+.ui-graphite #settings-content .card-body{color:var(--ink)}
+.ui-graphite #settings-upstream{background:var(--sheet);border:1px solid var(--edge);color:var(--ink)}
+.ui-graphite #settings-system-info{color:var(--dim)}
+/* Chat wrapper */
+.ui-graphite [data-page="chat"],.ui-graphite [data-view="chat"]{color:var(--ink)}
+.ui-graphite #chat-messages{background:var(--sheet);border:1px solid var(--edge);border-radius:12px}
+.ui-graphite #chat-input{background:var(--sheet);border:1px solid var(--edge);color:var(--ink);border-radius:8px}
+
+/* ------------------------------------------------------------- responsive */
+@media(max-width:900px){
+  .ui-graphite #logs-table-view{overflow-x:auto}
+  .ui-graphite .card-header{flex-wrap:wrap;gap:8px}
+  .ui-graphite #chat-input{width:100%;box-sizing:border-box}
+}
+@media(max-width:640px){
+  .ui-graphite :is(th,td){padding:8px 6px}
+  .ui-graphite h1{font-size:20px}
+  .ui-graphite h2{font-size:16px}
+}
