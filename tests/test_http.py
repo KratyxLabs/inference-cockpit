@@ -42,6 +42,27 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(conn.getresponse().status, 403)
                 conn.close()
 
+    def test_benchmark_error_boundary(self):
+        def post(body):
+            conn = HTTPConnection(*self.server.server_address, timeout=3)
+            self.addCleanup(conn.close)
+            conn.request('POST', '/api/bench/run', body=body,
+                         headers={'Host': '127.0.0.1:%d' % app.PORT})
+            return conn.getresponse()
+
+        c = Collector(lambda: {'ready': True, 'model': 'fixture'}, lambda d, t: None)
+        c.collect_once()
+        with patch.object(app, 'collector', c), patch.object(app, 'get_active_run', return_value=None), \
+                patch.object(app, 'start_benchmark', return_value='fixture') as start, \
+                patch.object(app, 'archive') as store:
+            for body in (b'{', b'{}'):
+                self.assertEqual(post(body).status, 400)
+            start.assert_not_called()
+            store.watch.side_effect = ValueError('private path')
+            response = post(b'{"prompt_lengths":[1024]}')
+            self.assertEqual(response.status, 500)
+            self.assertNotIn(b'private', response.read())
+
     def test_assets(self):
         page = self.get('/').read()
         for value in [b'g-trends', b'/api/events', b'/api/bench/history']:

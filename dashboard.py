@@ -106,7 +106,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.5.0'
+__version__ = '0.5.1'
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -2436,6 +2436,7 @@ function populateModelSelector(models) {
   if (currentValue && models.some(m => m.id === currentValue)) {
     selector.value = currentValue;
   }
+  window.selectedModel = selector.value;
 }
 
 async function clearStats() {
@@ -2510,10 +2511,8 @@ async function tick(snapshot) {
     document.getElementById('meta-uptime').textContent = `up ${uptime}`;
     document.getElementById('meta-requests').textContent = `${d.requests_active}/${d.requests_capacity} active`;
     
-    // Populate model selector
-    if (d.models && d.models.length > 0) {
-      populateModelSelector(d.usage_models || []);
-    }
+    // Loaded models and historical usage are independent inventories.
+    populateModelSelector(d.usage_models || []);
     
     // Stat tiles - matching oMLX serving stats: Requests, Total Prefill Tokens, Cached Tokens, Cache Efficiency
     // Memory gauge: measure against full system RAM (fetched dynamically), but still show the governor limit
@@ -3255,9 +3254,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif self.path == '/api/bench/run':
             # Start a benchmark run
             try:
-                content_length = int(self.headers.get('Content-Length', 0))
-                post_data = self.rfile.read(content_length)
-                config = validate(json.loads(post_data))
+                if not 0 < content_length <= 65536:
+                    return self._deny(400, 'Invalid benchmark body length')
+                config = validate(json.loads(self.rfile.read(content_length)))
+            except (ValueError, RecursionError) as exc:
+                return self._deny(400, str(exc))
+            try:
                 with bench_lock, collector.lock:
                     if get_active_run():
                         return self._deny(409, 'Another benchmark is active')
@@ -3266,17 +3268,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         return self._deny(503, 'Model is not ready')
                     model_name = data['model']
                     bench_id = start_benchmark(config, PROVIDER.upstream, model=model_name)
-                    archive.watch(get_run(bench_id), model_name)
-                
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'bench_id': bench_id}).encode())
-            except Exception as e:
-                self.send_response(400)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({'error': str(e)}).encode())
+                    try:
+                        archive.watch(get_run(bench_id), model_name)
+                    except Exception:
+                        return self._send_json(500, {'bench_id': bench_id,
+                            'error': 'Benchmark started but archive tracking failed'})
+            except Exception:
+                return self._deny(500, 'Could not start benchmark')
+            return self._send_json(200, {'bench_id': bench_id})
         elif self.path == '/api/chat':
             # Proxy chat requests to Splash server
             try:

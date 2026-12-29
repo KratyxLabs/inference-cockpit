@@ -54,7 +54,7 @@ class Archive:
         data = {key: row[key] for key in ('bench_id', 'model', 'created', 'status')}
         data['config'] = validate(row['config'])
         for key in ('results', 'batch_results'):
-            data[key] = [dict({k: v for k, v in result.items() if type(v) in (int, float, type(None))},
+            data[key] = [dict({k: v for k, v in result.items() if type(v) in (bool, int, float, type(None))},
                               failed=bool(result.get('error'))) for result in row[key]]
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('INSERT OR REPLACE INTO runs VALUES (?,?,?)',

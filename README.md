@@ -1,4 +1,4 @@
-# Inference Cockpit · v0.5.0
+# Inference Cockpit · v0.5.1
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
@@ -121,6 +121,7 @@ the request list shows the newest 200, separately from its full count.
 ```bash
 python3 -m unittest discover -s tests
 node --test tests/*.test.js  # Node needed only for JS tests
+python3 tests/browser_smoke.py  # optional: Playwright + Chromium, running dashboard on :8590
 git diff --check
 ```
 
