@@ -5,8 +5,13 @@ import sqlite3
 import threading
 import time
 
-from bench_engine import (BenchmarkContextProfile, BenchmarkWarmupMode,
-                          VALID_BATCH_SIZES, VALID_PROMPT_LENGTHS)
+
+if __package__:
+    from .bench_engine import (BenchmarkContextProfile, BenchmarkWarmupMode,
+                              VALID_BATCH_SIZES, VALID_PROMPT_LENGTHS)
+else:  # Direct checkout: python3 dashboard.py
+    from bench_engine import (BenchmarkContextProfile, BenchmarkWarmupMode,
+                              VALID_BATCH_SIZES, VALID_PROMPT_LENGTHS)
 
 
 def validate(config):

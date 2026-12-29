@@ -13,21 +13,37 @@ Usage: python3 dashboard.py  (then open http://127.0.0.1:8590)
 from pathlib import Path
 import threading
 from urllib.parse import urlsplit, parse_qs as query_params
-from collector import Collector
-from archive import Archive, validate
-from agent_usage import AgentMeter, summarize
-from telemetry import Store
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from usage_history import UsageHistory
-from request_tracker import get_tracker
-from providers import get_provider
-from providers.ollama_provider import OllamaProvider
-import settings as cockpit_settings
-from bench_engine import (
-    start_benchmark, get_run, get_active_run, VALID_PROMPT_LENGTHS, 
-    VALID_BATCH_SIZES, BENCHMARK_CONTEXT_PROFILES
-)
+
+if __package__:
+    from .collector import Collector
+    from .archive import Archive, validate
+    from .agent_usage import AgentMeter, summarize
+    from .telemetry import Store
+    from .usage_history import UsageHistory
+    from .request_tracker import get_tracker
+    from .providers import get_provider
+    from .providers.ollama_provider import OllamaProvider
+    from . import settings as cockpit_settings
+    from .bench_engine import (
+        start_benchmark, get_run, get_active_run, VALID_PROMPT_LENGTHS,
+        VALID_BATCH_SIZES, BENCHMARK_CONTEXT_PROFILES
+    )
+else:  # Direct checkout: python3 dashboard.py
+    from collector import Collector
+    from archive import Archive, validate
+    from agent_usage import AgentMeter, summarize
+    from telemetry import Store
+    from usage_history import UsageHistory
+    from request_tracker import get_tracker
+    from providers import get_provider
+    from providers.ollama_provider import OllamaProvider
+    import settings as cockpit_settings
+    from bench_engine import (
+        start_benchmark, get_run, get_active_run, VALID_PROMPT_LENGTHS,
+        VALID_BATCH_SIZES, BENCHMARK_CONTEXT_PROFILES
+    )
 
 PORT = int(os.environ.get('DASHBOARD_PORT', os.environ.get('SPLASH_DASHBOARD_PORT', '8590')))
 
@@ -107,7 +123,7 @@ def get_dashboard_data():
     return data
 
 
-__version__ = '0.8.1'
+__version__ = '0.9.0'
 
 PAGE = """<!doctype html>
 <html lang="en">

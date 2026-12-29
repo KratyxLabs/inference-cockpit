@@ -1,11 +1,11 @@
-# Inference Cockpit · v0.8.1
+# Inference Cockpit · v0.9.0
 
 A live web dashboard for monitoring a local LLM inference server — requests,
 token throughput, cache efficiency, memory pressure, scheduler lanes, and
 persisted usage history with an hourly heatmap.
 
-Stdlib-only Python: **no dependencies, no build step, no package installs.**
-Run `dashboard.py` from a complete checkout. Splash is the primary backend.
+Stdlib-only Python: **no runtime dependencies.** Run `dashboard.py` from a
+complete checkout without building, or install the wheel. Splash is the primary backend.
 **Servers** can also inspect the local Ollama inventory at `127.0.0.1:11434`.
 It does not load Ollama models, benchmark them, or switch your inference endpoint.
 `GET /api/servers` lists each adapter's allowed capabilities independently of
@@ -68,6 +68,22 @@ yours runs elsewhere, set `SPLASH_UPSTREAM`:
 ```bash
 SPLASH_UPSTREAM=http://192.168.1.50:8000 python3 dashboard.py
 ```
+
+### Optional offline install (macOS/Linux)
+
+From the directory containing the wheel, use a dedicated virtual environment:
+
+```bash
+python3 -m venv ~/.venvs/inference-cockpit
+~/.venvs/inference-cockpit/bin/python -m pip install --no-index --no-deps ./inference_cockpit-0.9.0-py3-none-any.whl
+~/.venvs/inference-cockpit/bin/inference-cockpit
+```
+
+Use **one** dashboard process per user. The command uses the same port, settings
+and history as the checkout. A different port alone does not isolate storage.
+Installation does not register a background service or start an inference server.
+To uninstall, use `~/.venvs/inference-cockpit/bin/python -m pip uninstall inference-cockpit`.
+This leaves settings and history intact.
 
 ## Configuration
 
@@ -137,6 +153,17 @@ node --test tests/*.test.js  # Node needed only for JS tests
 python3 tests/browser_smoke.py  # optional: Playwright + Chromium, running dashboard on :8590
 git diff --check
 ```
+
+For an offline build, use an environment with pip, setuptools ≥58 and wheel
+already installed. Build in a clean checkout, not a directory with extra Python files:
+
+```bash
+python3 -m pip wheel --no-index --no-deps --no-build-isolation -w dist .
+python3 tests/wheel_smoke.py dist/inference_cockpit-0.9.0-py3-none-any.whl
+```
+
+The smoke test installs into a temporary venv with its own home, state and
+loopback port. Omit the wheel argument to build a temporary wheel first.
 
 ## License
 

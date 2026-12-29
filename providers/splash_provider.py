@@ -16,7 +16,7 @@ import time
 import urllib.request
 from collections import deque
 
-from providers.base import InferenceServerProvider
+from .base import InferenceServerProvider
 
 # Rolling window for speed averaging (5 minutes = 300 seconds)
 SPEED_WINDOW_S = 300
